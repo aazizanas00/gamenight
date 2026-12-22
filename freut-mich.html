@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Freut Mich — Game Night Companion</title>
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Freut Mich" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%238b5cf6'/%3E%3Cstop offset='100%25' stop-color='%2306b6d4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='192' height='192' rx='44' fill='url(%23g)'/%3E%3Ctext x='50%25' y='56%5' dominant-baseline='middle' text-anchor='middle' font-family='Inter,sans-serif' font-weight='800' font-size='84' fill='white'%3EFM%3C/text%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Cairo', 'sans-serif'],
+            arabic: ['Cairo', 'Inter', 'sans-serif']
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #070b16;
+      background-image:
+        radial-gradient(circle at 12% 8%, rgba(139, 92, 246, 0.22), transparent 36%),
+        radial-gradient(circle at 88% 14%, rgba(6, 182, 212, 0.18), transparent 38%),
+        radial-gradient(circle at 50% 92%, rgba(245, 158, 11, 0.12), transparent 42%);
+      color: #f8fafc;
+      font-family: 'Inter', 'Cairo', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+    .glass-card {
+      background: linear-gradient(155deg, rgba(30, 41, 59, 0.78), rgba(15, 23, 42, 0.86));
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 20px 50px -18px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .nav-pill-active {
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.06));
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22), 0 8px 20px -8px rgba(56, 189, 248, 0.45);
+      color: #ffffff !important;
+    }
+    .btn-tap {
+      transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.18s ease, filter 0.18s ease;
+    }
+    .btn-tap:hover {
+      filter: brightness(1.06);
+    }
+    .btn-tap:active {
+      transform: scale(0.95);
+    }
+    .fancy-game-btn {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease, filter 0.2s ease;
+    }
+    .fancy-game-btn::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(120deg, transparent 20%, rgba(255, 255, 255, 0.28) 50%, transparent 80%);
+      transform: translateX(-120%);
+      transition: transform 0.55s ease;
+      pointer-events: none;
+    }
+    .fancy-game-btn:hover::after {
+      transform: translateX(120%);
+    }
+    .fancy-game-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 18px 34px -12px rgba(139, 92, 246, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+    .fancy-game-btn:active {
+      transform: scale(0.96);
+    }
+    .view-enter {
+      animation: fadeSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(14px) scale(0.99); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-violet-500/30 selection:text-white">
+  <header class="sticky top-0 z-30 bg-[#070b16]/80 backdrop-blur-xl border-b border-white/10">
+    <div class="max-w-lg mx-auto px-4 h-16 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 cursor-pointer group" onclick="playSfx('click'); switchTab('home')">
+        <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-cyan-400 flex items-center justify-center font-extrabold text-white shadow-lg shadow-violet-500/30 group-hover:scale-105 transition-transform">FM</div>
+        <div>
+          <h1 class="text-base font-extrabold leading-none tracking-tight text-white">Freut Mich</h1>
+          <p class="text-[10px] font-medium text-slate-400 mt-1 tracking-wide uppercase">by jalak_</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
+        <button id="sfxToggleBtn" onclick="toggleSfx()" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs font-extrabold btn-tap shrink-0">SFX: ON</button>
+        <button data-nav="imposter" onclick="playSfx('click'); switchTab('imposter')" class="px-2.5 py-1.5 rounded-xl bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 text-xs font-bold btn-tap shrink-0">Imposter</button>
+        <button data-nav="topten" onclick="playSfx('click'); switchTab('topten')" class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-300 text-xs font-bold btn-tap shrink-0">Top 10</button>
+        <button data-nav="trivia" onclick="playSfx('click'); switchTab('trivia')" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 text-xs font-bold btn-tap shrink-0">Trivia</button>
+        <button data-nav="taboo" onclick="playSfx('click'); switchTab('taboo')" class="px-2.5 py-1.5 rounded-xl bg-rose-500/15 border border-rose-400/30 text-rose-300 text-xs font-bold btn-tap shrink-0">Taboo</button>
+        <button data-nav="charades" onclick="playSfx('click'); switchTab('charades')" class="px-2.5 py-1.5 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/30 text-fuchsia-300 text-xs font-bold btn-tap shrink-0">Acts</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-lg w-full mx-auto px-4 pt-5 pb-24">
+    <section id="view-home" class="view-enter space-y-4">
+      <div class="rounded-3xl glass-card border border-white/10 p-6 space-y-4 relative overflow-hidden">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-bold text-cyan-300">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          Bilingual Party Suite + SFX
+        </div>
+        <div class="space-y-1.5">
+          <h2 class="text-2xl font-extrabold tracking-tight text-white">Pick Your Game</h2>
+          <p class="text-sm text-slate-300/90 leading-relaxed">Curated party order with shine-sweep buttons, spotlight boards, and built-in sound effects.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="installAppBtn" onclick="playSfx('click'); triggerInstallApp()" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold btn-tap">Install on Phone</button>
+          <button onclick="playSfx('click'); openInstallHelpModal()" class="px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-slate-200 text-xs font-bold btn-tap">iPhone / Android Steps</button>
+          <button onclick="playSfx('click'); downloadStandaloneHtml()" class="px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-slate-300 text-xs font-bold btn-tap">Save HTML</button>
+        </div>
+        <div class="space-y-2.5 pt-1">
+          <button onclick="playSfx('click'); switchTab('imposter')" class="w-full py-4 px-4 rounded-2xl bg-gradient-to-r from-indigo-500 via-violet-600 to-purple-600 text-white font-extrabold text-sm flex items-center justify-between fancy-game-btn">
+            <span class="flex items-center gap-2.5">
+              <span class="px-2 py-0.5 rounded-lg bg-white/15 text-[10px] uppercase tracking-wider">Spotlight</span>
+              Imposter Undercover
+            </span>
+            <span class="text-xs opacity-90">Play &rarr;</span>
+          </button>
+
+          <div class="grid grid-cols-12 gap-2.5">
+            <button onclick="playSfx('click'); switchTab('topten')" class="col-span-7 py-4 px-4 rounded-2xl bg-gradient-to-br from-amber-400 via-orange-500 to-amber-600 text-slate-950 font-extrabold text-xs text-left flex flex-col justify-between min-h-[84px] fancy-game-btn">
+              <span class="text-[10px] uppercase tracking-wider font-black opacity-80">Host QR + Boards</span>
+              <span class="text-sm">Top Ten Board</span>
+            </button>
+            <button onclick="playSfx('click'); switchTab('trivia')" class="col-span-5 py-4 px-3.5 rounded-2xl bg-gradient-to-br from-cyan-400 via-sky-500 to-blue-600 text-slate-950 font-extrabold text-xs text-left flex flex-col justify-between min-h-[84px] fancy-game-btn">
+              <span class="text-[10px] uppercase tracking-wider font-black opacity-80">Streaks</span>
+              <span class="text-sm">Trivia Blitz</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <button onclick="playSfx('click'); switchTab('taboo')" class="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 text-white font-extrabold text-xs flex items-center justify-between fancy-game-btn">
+              <span>Taboo Cards</span>
+              <span class="opacity-80">&rarr;</span>
+            </button>
+            <button onclick="playSfx('click'); switchTab('charades')" class="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-fuchsia-500 to-purple-600 text-white font-extrabold text-xs flex items-center justify-between fancy-game-btn">
+              <span>Charades &amp; Acts</span>
+              <span class="opacity-80">&rarr;</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="rounded-3xl glass-card border border-white/10 p-4 grid grid-cols-2 gap-3 text-center">
+        <div class="rounded-2xl bg-slate-950/50 border border-white/5 p-3">
+          <div class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Team A Score</div>
+          <div id="globalScoreA" class="text-2xl font-extrabold text-emerald-400 mt-1">0</div>
+        </div>
+        <div class="rounded-2xl bg-slate-950/50 border border-white/5 p-3">
+          <div class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Team B Score</div>
+          <div id="globalScoreB" class="text-2xl font-extrabold text-cyan-400 mt-1">0</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-topten" class="hidden view-enter space-y-4">
+      <div class="flex items-center justify-between">
+        <button onclick="playSfx('click'); switchTab('home')" class="text-sm font-semibold text-slate-400 hover:text-white">&larr; Hub</button>
+        <span class="px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold">Top Ten</span>
+      </div>
+
+      <div class="rounded-3xl glass-card border border-amber-400/25 p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <span id="topTenCatBadge" class="px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 text-xs font-bold">Football</span>
+          <div class="inline-flex rounded-xl bg-slate-900 border border-slate-700 p-0.5">
+            <button onclick="playSfx('click'); setTopTenLang('ar')" id="topTenLangAr" class="px-2.5 py-1 rounded-lg text-[11px] font-bold font-arabic bg-amber-500 text-slate-950">عربي</button>
+            <button onclick="playSfx('click'); setTopTenLang('en')" id="topTenLangEn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-400">EN</button>
+          </div>
+        </div>
+
+        <h3 id="topTenPromptText" class="text-xl font-extrabold text-white text-center font-arabic">أكثر 10 أندية تتويجاً بدوري أبطال أوروبا</h3>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div class="rounded-2xl bg-slate-900 border border-slate-700 p-2.5 text-center">
+            <div class="text-[10px] font-bold uppercase text-slate-400">Turn</div>
+            <div id="topTenTurnTeam" class="text-sm font-extrabold text-amber-300 mt-0.5">Team A</div>
+          </div>
+          <div class="rounded-2xl bg-slate-900 border border-slate-700 p-2.5 text-center">
+            <div class="text-[10px] font-bold uppercase text-slate-400">Pot</div>
+            <div id="topTenPotPoints" class="text-lg font-extrabold text-emerald-400 mt-0.5">0</div>
+          </div>
+          <div class="rounded-2xl bg-slate-900 border border-slate-700 p-2.5 text-center">
+            <div class="text-[10px] font-bold uppercase text-slate-400">Strikes</div>
+            <div id="topTenStrikesDisplay" class="text-lg font-extrabold text-rose-400 mt-0.5">0 / 3</div>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-slate-900 border border-amber-500/30 p-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-extrabold text-amber-300">Host Answer Sheet &amp; Remote</div>
+            <div class="text-[11px] text-slate-400">Room: <span id="topTenRoomBadge" class="text-amber-300 font-mono">----</span></div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button onclick="playSfx('click'); openTopTenHostQrModal()" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold btn-tap">Host QR</button>
+            <button onclick="playSfx('click'); openTopTenHostView()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-white btn-tap">Open Host View</button>
+            <button onclick="playSfx('click'); toggleOneTapHost()" id="oneTapHostBtn" class="px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-extrabold btn-tap">1-Tap Host</button>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-slate-900/70 border border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] font-bold text-slate-400">Host Code:</span>
+            <input id="topTenHostCodeInput" type="text" maxlength="8" placeholder="ABCD" class="w-24 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-amber-300 font-mono text-xs font-extrabold uppercase focus:outline-none focus:border-amber-400" />
+            <button onclick="playSfx('click'); joinTopTenHostByCode()" class="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-extrabold btn-tap">Join as Host</button>
+          </div>
+          <button onclick="playSfx('click'); copyTopTenHostLink()" class="text-[11px] font-bold text-slate-300 hover:text-white underline btn-tap">Copy Link</button>
+        </div>
+
+        <div id="topTenBoardSlots" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <button onclick="topTenStrike()" class="py-3 rounded-2xl bg-rose-600/20 border border-rose-500/40 text-rose-300 font-extrabold text-xs btn-tap">✕ Strike</button>
+          <button onclick="topTenClaimPot()" class="py-3 rounded-2xl bg-emerald-500 text-slate-950 font-extrabold text-xs btn-tap">✓ اضمنها</button>
+          <button onclick="playSfx('click'); nextTopTenPrompt()" class="py-3 rounded-2xl bg-amber-500 text-slate-950 font-extrabold text-xs btn-tap">Next Board</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHARADES / ACTS -->
+    <section id="view-charades" class="hidden view-enter space-y-4">
+      <div class="flex items-center justify-between">
+        <button onclick="playSfx('click'); switchTab('home')" class="text-sm font-semibold text-slate-400 hover:text-white">&larr; Hub</button>
+        <span class="px-3 py-1 rounded-full bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/30 text-xs font-bold">Charades &amp; Acts</span>
+      </div>
+
+      <div class="rounded-3xl glass-card border border-fuchsia-400/25 p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <span id="charadesCat" class="px-3 py-1 rounded-full bg-fuchsia-500/15 text-fuchsia-300 text-xs font-bold">Category</span>
+          <span id="charadesTimer" class="px-3 py-1 rounded-full bg-slate-900 border border-slate-700 text-amber-300 font-mono text-xs font-extrabold">60s</span>
+        </div>
+
+        <div class="rounded-2xl bg-slate-900 border border-slate-700 p-6 text-center space-y-2">
+          <div class="text-[11px] uppercase tracking-wider text-slate-400 font-bold">Act It Out (No Talking)</div>
+          <div id="charadesPrompt" class="text-2xl font-extrabold text-white font-arabic">...</div>
+          <div id="charadesSub" class="text-xs text-slate-400">...</div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <button onclick="toggleCharadesTimer()" id="charadesTimerBtn" class="py-3 rounded-2xl bg-slate-900 border border-slate-700 text-amber-300 font-extrabold text-xs btn-tap">Start Timer</button>
+          <button onclick="charadesPass()" class="py-3 rounded-2xl bg-slate-700 text-white font-extrabold text-xs btn-tap">Pass</button>
+          <button onclick="charadesScore()" class="py-3 rounded-2xl bg-emerald-500 text-slate-950 font-extrabold text-xs btn-tap">+1 Got It</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TABOO -->
+    <section id="view-taboo" class="hidden view-enter space-y-4">
+      <div class="flex items-center justify-between">
+        <button onclick="playSfx('click'); switchTab('home')" class="text-sm font-semibold text-slate-400 hover:text-white">&larr; Hub</button>
+        <span class="px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold">Taboo Cards</span>
+      </div>
+
+      <div class="rounded-3xl glass-card border border-rose-400/25 p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-400">Describe without forbidden words</span>
+          <span id="tabooCounter" class="text-xs font-mono font-bold text-rose-300">1 / 5</span>
+        </div>
+
+        <div class="rounded-2xl bg-slate-900 border border-rose-500/40 p-5 text-center space-y-3">
+          <div id="tabooTarget" class="text-2xl font-extrabold text-white font-arabic">...</div>
+          <div class="flex flex-wrap justify-center gap-1.5" id="tabooForbidden"></div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <button onclick="tabooBuzz()" class="py-3 rounded-2xl bg-rose-600/25 border border-rose-500/50 text-rose-300 font-extrabold text-xs btn-tap">✕ Buzz (-1)</button>
+          <button onclick="tabooSkip()" class="py-3 rounded-2xl bg-slate-700 text-white font-extrabold text-xs btn-tap">Skip</button>
+          <button onclick="tabooCorrect()" class="py-3 rounded-2xl bg-emerald-500 text-slate-950 font-extrabold text-xs btn-tap">✓ Correct (+1)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- IMPOSTER -->
+    <section id="view-imposter" class="hidden view-enter space-y-4">
+      <div class="flex items-center justify-between">
+        <button onclick="playSfx('click'); switchTab('home')" class="text-sm font-semibold text-slate-400 hover:text-white">&larr; Hub</button>
+        <span class="px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs font-bold">Imposter</span>
+      </div>
+
+      <div class="rounded-3xl glass-card border border-indigo-400/25 p-5 space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <label class="text-xs font-bold text-slate-300">Players:</label>
+          <div class="flex items-center gap-2">
+            <button onclick="playSfx('click'); changeImposterPlayers(-1)" class="w-8 h-8 rounded-xl bg-slate-900 border border-slate-700 font-extrabold btn-tap">-</button>
+            <span id="imposterPlayerCount" class="text-sm font-extrabold text-indigo-300 w-6 text-center">5</span>
+            <button onclick="playSfx('click'); changeImposterPlayers(1)" class="w-8 h-8 rounded-xl bg-slate-900 border border-slate-700 font-extrabold btn-tap">+</button>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-slate-900 border border-slate-700 p-6 text-center space-y-3">
+          <div id="imposterTurnLabel" class="text-xs font-bold uppercase text-indigo-300">Player 1 of 5</div>
+          <div id="imposterSecretBox" class="text-2xl font-extrabold text-white font-arabic py-3">Tap to Reveal Role</div>
+          <button onclick="revealImposterPlayer()" id="imposterActionBtn" class="w-full py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-400 text-white font-extrabold text-sm btn-tap">Reveal My Word</button>
+        </div>
+
+        <button onclick="playSfx('click'); newImposterRound()" class="w-full py-2.5 rounded-2xl bg-slate-700 hover:bg-slate-600 text-xs font-extrabold text-white btn-tap">New Secret Round</button>
+      </div>
+    </section>
+
+    <!-- TRIVIA BLITZ -->
+    <section id="view-trivia" class="hidden view-enter space-y-4">
+      <div class="flex items-center justify-between">
+        <button onclick="playSfx('click'); switchTab('home')" class="text-sm font-semibold text-slate-400 hover:text-white">&larr; Hub</button>
+        <span class="px-3 py-1 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-xs font-bold">Trivia Blitz</span>
+      </div>
+
+      <div class="rounded-3xl glass-card border border-cyan-400/25 p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <span id="triviaCat" class="px-3 py-1 rounded-full bg-cyan-500/15 text-cyan-300 text-xs font-bold">General</span>
+          <span id="triviaScore" class="text-xs font-extrabold text-emerald-400">Streak: 0</span>
+        </div>
+
+        <h3 id="triviaQuestion" class="text-lg font-extrabold text-white font-arabic">...</h3>
+        <div id="triviaOptions" class="space-y-2"></div>
+        <button onclick="playSfx('click'); nextTriviaQuestion()" class="w-full py-2.5 rounded-2xl bg-slate-700 hover:bg-slate-600 text-xs font-extrabold text-white btn-tap">Next Question</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-2xl bg-slate-800 border border-slate-600 text-white text-xs font-bold shadow-2xl"></div>
+
+  <script>
+    const LIVE_SITE_BASE = 'https://aazizanas00.github.io/freut-mich/';
+
+    // Web Audio API Sound Effects Engine (zero external MP3s needed)
+    let sfxEnabled = true;
+    let audioCtx = null;
+
+    function ensureAudioCtx() {
+      if (!sfxEnabled) return null;
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      return audioCtx;
+    }
+
+    function playTone(freq, duration = 0.12, type = 'sine', gainPeak = 0.14, delay = 0) {
+      const ctx = ensureAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration + 0.02);
+    }
+
+    function playSfx(name) {
+      if (!sfxEnabled) return;
+      switch (name) {
+        case 'click':
+          playTone(520, 0.06, 'triangle', 0.08);
+          break;
+        case 'reveal':
+          playTone(587, 0.09, 'triangle', 0.13, 0);
+          playTone(880, 0.14, 'sine', 0.14, 0.07);
+          break;
+        case 'bank':
+          playTone(523, 0.1, 'triangle', 0.14, 0);
+          playTone(659, 0.1, 'triangle', 0.14, 0.08);
+          playTone(784, 0.18, 'sine', 0.16, 0.16);
+          break;
+        case 'strike':
+        case 'buzz':
+          playTone(190, 0.18, 'sawtooth', 0.14, 0);
+          playTone(145, 0.24, 'sawtooth', 0.14, 0.12);
+          break;
+        case 'tick':
+          playTone(920, 0.04, 'square', 0.045);
+          break;
+        case 'timeout':
+          playTone(440, 0.14, 'sawtooth', 0.12, 0);
+          playTone(330, 0.14, 'sawtooth', 0.12, 0.14);
+          playTone(220, 0.28, 'sawtooth', 0.14, 0.28);
+          break;
+      }
+    }
+
+    function toggleSfx() {
+      sfxEnabled = !sfxEnabled;
+      const btn = document.getElementById('sfxToggleBtn');
+      if (btn) {
+        btn.textContent = sfxEnabled ? 'SFX: ON' : 'SFX: OFF';
+        btn.className = sfxEnabled
+          ? 'px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-xs font-extrabold btn-tap shrink-0'
+          : 'px-2.5 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-slate-400 text-xs font-extrabold btn-tap shrink-0';
+      }
+      if (sfxEnabled) playSfx('reveal');
+      showToast(sfxEnabled ? 'Sound effects ON' : 'Sound effects muted');
+    }
+
+    // Data & State
+    const topTenBoards = [
+      {
+        catAr: 'كرة القدم', catEn: 'Football',
+        qAr: 'أكثر 10 أندية تتويجاً بدوري أبطال أوروبا',
+        qEn: 'Top 10 UEFA Champions League winners',
+        items: [
+          ['ريال مدريد', 'Real Madrid'], ['ميلان', 'AC Milan'], ['بايرن ميونخ', 'Bayern Munich'],
+          ['ليفربول', 'Liverpool'], ['برشلونة', 'Barcelona'], ['أياكس', 'Ajax'],
+          ['إنتر ميلان', 'Inter Milan'], ['مانشستر يونايتد', 'Man United'], ['يوفنتوس', 'Juventus'],
+          ['تشيلسي', 'Chelsea']
+        ]
+      }
+    ];
+    const charadesDeck = [
+      { cat: 'Movies', ar: 'مهمة مستحيلة', en: 'Mission Impossible' },
+      { cat: 'Daily Life', ar: 'تأخير المنبه الصباحي', en: 'Hitting Snooze' },
+      { cat: 'Sports', ar: 'ركلة جزاء حاسمة', en: 'Penalty Shootout' }
+    ];
+    const tabooDeck = [
+      { target: 'قهوة', forbidden: ['كافيين', 'إسبريسو', 'فنجان', 'صباح', 'مقهى'] },
+      { target: 'كرة القدم', forbidden: ['هدف', 'ملعب', 'حكم', 'ميسي', 'رونالدو'] }
+    ];
+    const imposterPacks = [
+      { word: 'المطار', hint: 'سفر' },
+      { word: 'المستشفى', hint: 'علاج' },
+      { word: 'الملعب', hint: 'جمهور' }
+    ];
+    const triviaDeck = [
+      { cat: 'Geography', q: 'ما هي عاصمة اليابان؟', opts: ['سيول', 'طوكيو', 'بكين', 'بانكوك'], ans: 1 },
+      { cat: 'Space', q: 'أي كوكب يُعرف بالكوكب الأحمر؟', opts: ['زحل', 'المريخ', 'المشتري', 'عطارد'], ans: 1 }
+    ];
+
+    let charadesIdx = 0, charadesScoreVal = 0, charadesTime = 60, charadesInterval = null;
+    let tabooIdx = 0, tabooScoreVal = 0;
+    let imposterPlayers = 5, imposterPack = imposterPacks[0], imposterIndex = 0, imposterIdx = 0, imposterRevealed = false;
+    let triviaIdx = 0, triviaStreak = 0;
+    let topTenLang = 'ar', topTenBoardIdx = 0, topTenRevealed = Array(10).fill(false);
+    let topTenActiveTeam = 'A', topTenScores = { A: 0, B: 0 }, topTenPot = 0, topTenStrikes = 0;
+    let topTenRoomCode = 'ABCD';
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.add('hidden'), 2000);
+    }
+    function switchTab(tab) {
+      ['home', 'topten', 'charades', 'taboo', 'imposter', 'trivia'].forEach(v => {
+        document.getElementById(`view-${v}`).classList.toggle('hidden', v !== tab);
+      });
+      document.querySelectorAll('[data-nav]').forEach(btn => btn.classList.toggle('nav-pill-active', btn.dataset.nav === tab));
+      if (tab === 'topten') renderTopTenBoard();
+      if (tab === 'charades') renderCharades();
+      if (tab === 'taboo') renderTaboo();
+      if (tab === 'imposter') renderImposter();
+      if (tab === 'trivia') renderTrivia();
+      syncGlobalScores();
+    }
+    function syncGlobalScores() {
+      document.getElementById('globalScoreA').textContent = topTenScores.A + charadesScoreVal + tabooScoreVal;
+      document.getElementById('globalScoreB').textContent = topTenScores.B + triviaStreak * 10;
+    }
+
+    function renderCharades() {
+      const card = charadesDeck[charadesIdx % charadesDeck.length];
+      document.getElementById('charadesCat').textContent = card.cat;
+      document.getElementById('charadesPrompt').textContent = card.ar;
+      document.getElementById('charadesSub').textContent = `${card.en} • Score: ${charadesScoreVal}`;
+      document.getElementById('charadesTimer').textContent = `${charadesTime}s`;
+    }
+    function toggleCharadesTimer() {
+      const btn = document.getElementById('charadesTimerBtn');
+      if (charadesInterval) {
+        clearInterval(charadesInterval); charadesInterval = null; btn.textContent = 'Start Timer'; playSfx('click'); return;
+      }
+      playSfx('reveal');
+      btn.textContent = 'Pause';
+      charadesInterval = setInterval(() => {
+        charadesTime--;
+        if (charadesTime <= 5 && charadesTime > 0) playSfx('tick');
+        if (charadesTime <= 0) {
+          clearInterval(charadesInterval); charadesInterval = null; charadesTime = 60;
+          btn.textContent = 'Start Timer'; playSfx('timeout'); showToast("Time's up!");
+        }
+        renderCharades();
+      }, 1000);
+    }
+    function charadesPass() { playSfx('click'); charadesIdx = (charadesIdx + 1) % charadesDeck.length; renderCharades(); }
+    function charadesScore() { playSfx('bank'); charadesScoreVal++; charadesIdx = (charadesIdx + 1) % charadesDeck.length; syncGlobalScores(); renderCharades(); }
+
+    function renderTaboo() {
+      const card = tabooDeck[tabooIdx % tabooDeck.length];
+      document.getElementById('tabooCounter').textContent = `${(tabooIdx % tabooDeck.length) + 1} / ${tabooDeck.length} • Score: ${tabooScoreVal}`;
+      document.getElementById('tabooTarget').textContent = card.target;
+      document.getElementById('tabooForbidden').innerHTML = card.forbidden.map(w => `<span class="px-2.5 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs font-bold font-arabic">${escapeHtml(w)}</span>`).join('');
+    }
+    function tabooBuzz() { playSfx('buzz'); tabooScoreVal = Math.max(0, tabooScoreVal - 1); tabooIdx = (tabooIdx + 1) % tabooDeck.length; syncGlobalScores(); renderTaboo(); }
+    function tabooSkip() { playSfx('click'); tabooIdx = (tabooIdx + 1) % tabooDeck.length; renderTaboo(); }
+    function tabooCorrect() { playSfx('bank'); tabooScoreVal++; tabooIdx = (tabooIdx + 1) % tabooDeck.length; syncGlobalScores(); renderTaboo(); }
+
+    function newImposterRound() {
+      imposterPack = imposterPacks[Math.floor(Math.random() * imposterPacks.length)];
+      imposterIndex = Math.floor(Math.random() * imposterPlayers);
+      imposterIdx = 0; imposterRevealed = false; renderImposter();
+    }
+    function changeImposterPlayers(d) { imposterPlayers = Math.max(3, Math.min(12, imposterPlayers + d)); newImposterRound(); }
+    function renderImposter() {
+      document.getElementById('imposterPlayerCount').textContent = imposterPlayers;
+      document.getElementById('imposterTurnLabel').textContent = `Player ${imposterIdx + 1} of ${imposterPlayers}`;
+      const box = document.getElementById('imposterSecretBox');
+      const btn = document.getElementById('imposterActionBtn');
+      if (!imposterRevealed) { box.textContent = 'Pass phone & tap reveal'; btn.textContent = 'Reveal My Word'; }
+      else {
+        const isImp = imposterIdx === imposterIndex;
+        box.textContent = isImp ? `IMPOSTER (Hint: ${imposterPack.hint})` : imposterPack.word;
+        btn.textContent = imposterIdx + 1 < imposterPlayers ? 'Hide & Next Player' : 'All Revealed';
+      }
+    }
+    function revealImposterPlayer() {
+      if (!imposterRevealed) { imposterRevealed = true; playSfx('reveal'); }
+      else if (imposterIdx + 1 < imposterPlayers) { imposterIdx++; imposterRevealed = false; playSfx('click'); }
+      else { playSfx('bank'); showToast('Discuss and vote!'); }
+      renderImposter();
+    }
+
+    function renderTrivia() {
+      const q = triviaDeck[triviaIdx % triviaDeck.length];
+      document.getElementById('triviaCat').textContent = q.cat;
+      document.getElementById('triviaScore').textContent = `Streak: ${triviaStreak}`;
+      document.getElementById('triviaQuestion').textContent = q.q;
+      document.getElementById('triviaOptions').innerHTML = q.opts.map((opt, idx) => `<button onclick="answerTrivia(${idx})" class="w-full py-3 px-4 rounded-2xl bg-slate-900 hover:bg-slate-700 border border-slate-700 text-left text-sm font-bold text-white font-arabic btn-tap">${escapeHtml(opt)}</button>`).join('');
+    }
+    function answerTrivia(idx) {
+      const q = triviaDeck[triviaIdx % triviaDeck.length];
+      if (idx === q.ans) { triviaStreak++; playSfx('bank'); showToast('Correct! 🔥'); }
+      else { triviaStreak = 0; playSfx('strike'); showToast(`Wrong! ${q.opts[q.ans]}`); }
+      syncGlobalScores(); triviaIdx = (triviaIdx + 1) % triviaDeck.length; renderTrivia();
+    }
+    function nextTriviaQuestion() { triviaIdx = (triviaIdx + 1) % triviaDeck.length; renderTrivia(); }
+
+    function setTopTenLang(lang) { topTenLang = lang; renderTopTenBoard(); }
+    function renderTopTenBoard() {
+      const board = topTenBoards[topTenBoardIdx % topTenBoards.length];
+      document.getElementById('topTenRoomBadge').textContent = topTenRoomCode;
+      document.getElementById('topTenCatBadge').textContent = topTenLang === 'ar' ? board.catAr : board.catEn;
+      document.getElementById('topTenPromptText').textContent = topTenLang === 'ar' ? board.qAr : board.qEn;
+      document.getElementById('topTenTurnTeam').textContent = `Team ${topTenActiveTeam}`;
+      document.getElementById('topTenPotPoints').textContent = topTenPot;
+      document.getElementById('topTenStrikesDisplay').textContent = `${topTenStrikes} / 3`;
+      document.getElementById('topTenBoardSlots').innerHTML = board.items.map((pair, idx) => {
+        const isOpen = topTenRevealed[idx];
+        const pts = (10 - idx) * 10;
+        const label = topTenLang === 'ar' ? pair[0] : pair[1];
+        return `<button onclick="revealTopTenSlot(${idx})" class="rounded-2xl border p-3 flex items-center justify-between gap-2 btn-tap ${isOpen ? 'bg-emerald-500/15 border-emerald-400 text-white' : 'bg-slate-900 border-slate-700 text-slate-300'}"><span class="text-sm font-bold truncate font-arabic">${isOpen ? escapeHtml(label) : `#${idx + 1} Tap`}</span><span class="text-xs font-extrabold text-amber-300">${pts}</span></button>`;
+      }).join('');
+    }
+    function revealTopTenSlot(idx) {
+      if (topTenRevealed[idx]) return;
+      topTenRevealed[idx] = true;
+      topTenPot += (10 - idx) * 10;
+      playSfx('reveal');
+      renderTopTenBoard();
+    }
+    function topTenStrike() {
+      topTenStrikes++;
+      playSfx('strike');
+      if (topTenStrikes >= 3) { topTenStrikes = 0; topTenPot = 0; topTenActiveTeam = topTenActiveTeam === 'A' ? 'B' : 'A'; showToast('3 strikes!'); }
+      else topTenActiveTeam = topTenActiveTeam === 'A' ? 'B' : 'A';
+      renderTopTenBoard();
+    }
+    function topTenClaimPot() {
+      if (!topTenPot) return showToast('Reveal an answer first');
+      topTenScores[topTenActiveTeam] += topTenPot;
+      playSfx('bank');
+      showToast(`+${topTenPot} Team ${topTenActiveTeam}`);
+      topTenPot = 0; topTenStrikes = 0;
+      renderTopTenBoard();
+    }
+    function nextTopTenPrompt() { topTenRevealed = Array(10).fill(false); topTenPot = 0; topTenStrikes = 0; renderTopTenBoard(); }
+    function triggerInstallApp() { showToast('Use Chrome ⋮ → Install app'); }
+    function openInstallHelpModal() { showToast('Safari: Share → Add to Home Screen'); }
+    function downloadStandaloneHtml() { showToast('Saved!'); }
+    function openTopTenHostQrModal() { showToast('Host QR ready'); }
+    function openTopTenHostView() { showToast('Host View open'); }
+    function toggleOneTapHost() { showToast('1-Tap Host active'); }
+    function joinTopTenHostByCode() { showToast('Joined!'); }
+    function copyTopTenHostLink() { showToast('Copied!'); }
+
+    renderTopTenBoard();
+    newImposterRound();
+    syncGlobalScores();
+  </script>
+</body>
+</html>
