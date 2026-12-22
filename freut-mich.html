@@ -1,0 +1,1869 @@
+<!DOCTYPE html>
+<html lang="en" class="dark"><head><script data-bard-client-injected="true">
+  document.addEventListener('input', (event) => {
+    if (event.target && (event.target.isContentEditable || event.target.hasAttribute('contenteditable'))) {
+      const clonedDoc = document.cloneNode(true);
+      const injectedScripts = clonedDoc.querySelectorAll('[data-bard-client-injected="true"]');
+      injectedScripts.forEach(el => el.remove());
+      window.parent.postMessage({
+        type: 'inlineEdit',
+        html: '<!DOCTYPE html>\n' + clonedDoc.documentElement.outerHTML
+      }, '*');
+    }
+  });
+</script><script data-bard-client-injected="true">(function(){'use strict';window.addEventListener("message",a=>{a.data&&a.data.type==="SUPPLEMENTAL_DATA_UPDATE"&&window.dispatchEvent(new CustomEvent("supplementaldataupdate",{detail:a.data.data}))});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const SCROLL_KEYS = new Set([
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    ' ', 'Spacebar', 'PageUp', 'PageDown', 'Home', 'End',
+  ]);
+  const HORIZONTAL_KEYS = new Set(['ArrowLeft', 'ArrowRight']);
+
+  function isTextEntryTarget(target) {
+    if (!target) return false;
+    const tagName = target.tagName;
+    return tagName === 'INPUT' || tagName === 'TEXTAREA' ||
+        tagName === 'SELECT' || target.isContentEditable === true;
+  }
+
+  // An element absorbs the key only if it both overflows on the axis being
+  // scrolled and is configured to scroll on that axis. The cheap dimension
+  // test runs first because getComputedStyle forces a style recalc, and this
+  // runs on every keypress. Each axis is read from its own longhand: the
+  // 'overflow' shorthand serializes as two values when the axes differ, which
+  // is the common 'overflow-x: hidden; overflow-y: auto' pane.
+  function canScroll(node, horizontal) {
+    const overflows = horizontal ? node.scrollWidth > node.clientWidth
+                                 : node.scrollHeight > node.clientHeight;
+    if (!overflows) return false;
+    const style = window.getComputedStyle(node);
+    const overflow = horizontal ? style.overflowX : style.overflowY;
+    return overflow === 'auto' || overflow === 'scroll';
+  }
+
+  // Walks up from the event target so nested scrollers keep their behavior.
+  // <body> is included because pages that pin the root height make it the
+  // scroll container.
+  function hasScrollableAncestor(target, horizontal) {
+    let node = target;
+    while (node && node !== document.documentElement) {
+      if (canScroll(node, horizontal)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  function rootCanScroll(horizontal) {
+    const scroller = document.scrollingElement || document.documentElement;
+    if (!scroller) return false;
+    // Tolerate a pixel of rounding so subpixel layouts do not look scrollable.
+    return horizontal ? scroller.scrollWidth > window.innerWidth + 1
+                      : scroller.scrollHeight > window.innerHeight + 1;
+  }
+
+  window.addEventListener('keydown', function(event) {
+    if (!SCROLL_KEYS.has(event.key)) return;
+    if (event.defaultPrevented) return;
+    // Alt and Meta turn arrows into browser history navigation, and Ctrl is
+    // reserved for shortcuts, so none of them are scroll intent.
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+
+    const target = event.target;
+    if (isTextEntryTarget(target)) return;
+
+    // Anything that can still absorb the scroll gets to keep it.
+    const horizontal = HORIZONTAL_KEYS.has(event.key);
+    if (rootCanScroll(horizontal)) return;
+    if (hasScrollableAncestor(target, horizontal)) return;
+
+    event.preventDefault();
+  }, {capture: true, passive: false});
+})();</script><script data-bard-client-injected="true">
+let realOriginalGetUserMedia = null;
+if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+  realOriginalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+}
+
+(function() {
+  if (navigator.mediaDevices && navigator.mediaDevices.__proto__) {
+    try {
+      Object.defineProperty(navigator.mediaDevices.__proto__, 'getUserMedia', {
+        get: function() {
+          return undefined; // Or throw an error
+        },
+        configurable: false
+      });
+    } catch (error) {
+      console.error("Error defining prototype getter:", error);
+    }
+  }
+})();
+
+(function() {
+  const pendingMediaResolvers = {};
+  let nextMediaPromiseId = 0;
+
+  function requestMediaPermissions(constraints) {
+    const mediaPromiseId = nextMediaPromiseId++;
+    const promise = new Promise((resolve, reject) => {
+      pendingMediaResolvers[mediaPromiseId] = (granted) => {
+        delete pendingMediaResolvers[mediaPromiseId];
+        resolve(granted);
+      };
+    });
+
+    window.parent.postMessage({
+      type: 'requestMediaPermission',
+      constraints: constraints,
+      promiseId: mediaPromiseId,
+    }, '*');
+
+    return promise;
+  }
+
+  let originalGetUserMedia = realOriginalGetUserMedia;
+
+  function interceptGetUserMedia() {
+    if (navigator.mediaDevices) {
+      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+        value: function(constraints) {
+          return requestMediaPermissions(constraints).then((granted) => {
+            if (granted) {
+              if (originalGetUserMedia) {
+                return originalGetUserMedia(constraints);
+              } else {
+                throw new Error("Original getUserMedia not available.");
+              }
+            } else {
+              throw new DOMException('Permission denied', 'NotAllowedError');
+            }
+          });
+        },
+        writable: false,
+        configurable: false
+      });
+    }
+  }
+
+  interceptGetUserMedia();
+
+  const observer = new MutationObserver(function(mutationsList, observer) {
+    for (const mutation of mutationsList) {
+      if (mutation.type === 'reconfigured' && mutation.name === 'getUserMedia' && mutation.object === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'attributes' && mutation.attributeName === 'getUserMedia' && mutation.target === navigator.mediaDevices) {
+        interceptGetUserMedia();
+      } else if (mutation.type === 'childList' && mutation.addedNodes) {
+        mutation.addedNodes.forEach(node => {
+          if (node === navigator.mediaDevices) {
+            interceptGetUserMedia();
+          }
+        });
+      }
+    }
+  });
+
+  function interceptSpeechRecognition() {
+    if (!window.SpeechRecognition && !window.webkitSpeechRecognition) {
+      return;
+    }
+
+    const OriginalSpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+    const SpeechRecognitionWrapper = function(...args) {
+      const recognizer = new OriginalSpeechRecognition(...args);
+      const originalStart = recognizer.start.bind(recognizer);
+
+      recognizer.start = function() {
+        requestMediaPermissions({ audio: true }).then(granted => {
+          if (granted) {
+            originalStart();
+          } else {
+            const errorEvent = new SpeechRecognitionErrorEvent('error');
+            errorEvent.error = 'not-allowed'; // This is the standard error for permission denial.
+            recognizer.dispatchEvent(errorEvent);
+          }
+        });
+      };
+
+      return recognizer;
+    };
+
+    SpeechRecognitionWrapper.prototype = OriginalSpeechRecognition.prototype;
+    SpeechRecognitionWrapper.prototype.constructor = SpeechRecognitionWrapper;
+
+    if (window.SpeechRecognition) {
+      window.SpeechRecognition = SpeechRecognitionWrapper;
+    }
+    if (window.webkitSpeechRecognition) {
+      window.webkitSpeechRecognition = SpeechRecognitionWrapper;
+    }
+  }
+
+  interceptSpeechRecognition();
+
+  window.addEventListener('message', function(event) {
+    if (event.data) {
+      if (event.data.type === 'resolveMediaPermission') {
+        const { promiseId, granted } = event.data;
+        if (pendingMediaResolvers[promiseId]) {
+          pendingMediaResolvers[promiseId](granted);
+        }
+      }
+    }
+  });
+
+})();</script><script ws-interception-config="{&quot;parentOrigin&quot;:&quot;https://gemini.google.com&quot;,&quot;proxiedDomains&quot;:[]}" data-bard-client-injected="true">(function(){'use strict';var u=typeof Object.defineProperties=="function"?Object.defineProperty:function(b,d,e){if(b==Array.prototype||b==Object.prototype)return b;b[d]=e.value;return b};function v(b){b=["object"==typeof globalThis&&globalThis,b,"object"==typeof window&&window,"object"==typeof self&&self,"object"==typeof global&&global];for(var d=0;d<b.length;++d){var e=b[d];if(e&&e.Math==Math)return e}throw Error("Cannot find global object");}var w=v(this);
+function y(b,d){if(d)a:{var e=w;b=b.split(".");for(var h=0;h<b.length-1;h++){var k=b[h];if(!(k in e))break a;e=e[k]}b=b[b.length-1];h=e[b];d=d(h);d!=h&&d!=null&&u(e,b,{configurable:!0,writable:!0,value:d})}}function z(b){function d(h){return b.next(h)}function e(h){return b.throw(h)}return new Promise(function(h,k){function m(n){n.done?h(n.value):Promise.resolve(n.value).then(d,e).then(m,k)}m(b.next())})}y("globalThis",function(b){return b||w});/*
+
+ Copyright The Closure Library Authors.
+ SPDX-License-Identifier: Apache-2.0
+*/
+function A(b,d){function e(){}e.prototype=d.prototype;b.i=d.prototype;b.prototype=new e;b.prototype.constructor=b;b.h=function(h,k,m){for(var n=Array(arguments.length-2),p=2;p<arguments.length;p++)n[p-2]=arguments[p];return d.prototype[k].apply(h,n)}};function B(b,d,e="*"){function h(a){if(typeof a==="string")return F.encode(a).buffer;if(a instanceof ArrayBuffer)return a.slice(0);if(ArrayBuffer.isView(a))return a.buffer.slice(a.byteOffset,a.byteOffset+a.byteLength);throw Error("Invalid data type");}function k(a){a=h(a);var f={type:"send",data:new Uint8Array(a)},g;(g=r)==null||g.postMessage(f,[a])}function m(){if(!r)throw Error("Data port not captured yet.");r.onmessage=a=>{if(a.data.type==="message"){a=new MessageEvent("message",{data:G.decode(a.data.data)});
+let f;(f=c.onmessage)==null||f.call(c,a);c.dispatchEvent(a)}}}function n(){if(!t)throw Error("Control port not captured yet.");t.onmessage=a=>{switch(a.data.type){case "open":l=1;var f=new Event("open"),g;(g=c.onopen)==null||g.call(c,f);c.dispatchEvent(f);q.forEach(H=>{k(H)});q=[];break;case "close":g=a.data;l=3;g=new CloseEvent("close",{code:g.code,reason:g.reason,wasClean:g.wasClean});(f=c.onclose)==null||f.call(c,g);c.dispatchEvent(g);break;case "error":l=3;f=new Event("error");let x;(x=c.onerror)==
+null||x.call(c,f);c.dispatchEvent(f)}}}function p(a){return z(function*(){var f=new MessageChannel;t=f.port1;var g=new MessageChannel;r=g.port1;n();m();window.parent.postMessage({type:"websocket_open",portOrdering:["control","data"],url:b,protocols:a||[],connectionId:I},e,[f.port2,g.port2])}())}var c=Reflect.construct(EventTarget,[],new.target);c.CONNECTING=0;c.OPEN=1;c.CLOSING=2;c.CLOSED=3;c.url=b;c.binaryType="arraybuffer";c.protocol="";c.extensions="";var l=0,t=null,r=null,q=[],F=new TextEncoder,
+G=new TextDecoder;c.onopen=null;c.onmessage=null;c.onclose=null;c.onerror=null;Object.defineProperty(c,"readyState",{get:()=>l,enumerable:!0,configurable:!0});Object.defineProperty(c,"bufferedAmount",{get:()=>{var a=0;q.forEach(f=>{a+=typeof f==="string"?f.length:f.byteLength});return a},enumerable:!0,configurable:!0});var I=function(){var a;return((a=globalThis.crypto)==null?0:a.randomUUID)?globalThis.crypto.randomUUID():"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,f=>{var g=Math.random()*
+16|0;return(f==="x"?g:g&3|8).toString(16)})}();c.send=a=>{if(l===1)a instanceof Blob?a.arrayBuffer().then(f=>{k(f)}):k(a);else if(l===0)if(typeof a==="string")q.push(a);else if(a instanceof ArrayBuffer||ArrayBuffer.isView(a))q.push(h(a));else throw Error("Sending Blob is not supported before the connection is open.");else console.debug("WebSocket send called in CLOSING or CLOSED state; ignored.")};c.close=(a=1E3,f="")=>{if(l!==2&&l!==3){l=2;a={type:"close",code:a,reason:f,wasClean:a===1E3};var g;
+(g=t)==null||g.postMessage(a)}};Promise.resolve().then(()=>p(d));return c}A(B,EventTarget);var C=document.currentScript,D=C==null?void 0:C.getAttribute("ws-interception-config");if(!D)throw Error("WebSocket Interceptor: Missing ws-interception-config attribute in the script tag.");var E=JSON.parse(D);if(!E.parentOrigin||typeof E.parentOrigin!=="string")throw Error("WebSocket Interceptor: Invalid parentOrigin in ws-interception-config");
+(function(b){var d=Object.getOwnPropertyDescriptor(window,"WebSocket");if(!d||d.writable||d.configurable)d=Object.assign(function(e,h){try{let k=(new URL(e)).hostname;if(b.proxiedDomains.some(m=>k===m||k.endsWith(`.${m}`)))return new B(e,h,b.parentOrigin)}catch(k){throw window.parent.postMessage({type:"websocket_blocked",url:e,reason:"blocked_invalid_url"},b.parentOrigin),new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");}window.parent.postMessage({type:"websocket_blocked",
+url:e,reason:"blocked_domain_not_allowlisted"},b.parentOrigin);throw new DOMException(`WebSocket connection to '${e}' is not allowed in Canvas.`,"SecurityError");},{CONNECTING:0,OPEN:1,CLOSING:2,CLOSED:3}),Object.defineProperty(window,"WebSocket",{value:d,writable:!1,configurable:!1})})({proxiedDomains:E.proxiedDomains||[],parentOrigin:E.parentOrigin});}).call(this);
+</script><script data-bard-client-injected="true">((function(modelInformation) {
+  const originalFetch = window.fetch;
+  // TODO: b/421908508 - Move these out of the script and match all generative AI model calls.
+  let googleLlmBaseApiUrls = [
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':streamGenerateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.textModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageEditModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.imageTransformModelName + ':generateContent',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predict',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.videoModelName + ':predictLongRunning',
+    'https://generativelanguage.googleapis.com/v1beta/models/' + modelInformation.ttsModelName + ':generateContent',
+  ];
+  modelInformation.deprecatedTextModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+    );
+  });
+  modelInformation.deprecatedImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predict',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':predictLongRunning',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedGenerateImageModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+  modelInformation.deprecatedImageTransformModelNames.forEach((modelName) => {
+    googleLlmBaseApiUrls.push(
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':generateContent',
+      'https://generativelanguage.googleapis.com/v1beta/models/' + modelName + ':streamGenerateContent',
+    );
+  });
+
+  const pendingFetchResolvers = {};
+  let nextPromiseId = 0;
+
+  function handleStringInput(input, optionsArgument) {
+    const actualUrl = input;
+    const fetchCallArgs = [actualUrl, optionsArgument];
+    const effectiveOptions = optionsArgument || {};
+    const bodyForApiKeyCheck = effectiveOptions.body;
+    const bodyForPostMessage = effectiveOptions.body;
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  function handleRequestInput(input, optionsArgument) {
+    const actualUrl = input.url;
+    const fetchCallArgs = [input, optionsArgument];
+    const effectiveOptions = { method: input.method, headers: new Headers(input.headers) };
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (optionsArgument) {
+      if (optionsArgument.method) effectiveOptions.method = optionsArgument.method;
+      if (optionsArgument.headers) effectiveOptions.headers = new Headers(optionsArgument.headers);
+      if ('body' in optionsArgument) {
+        bodyForApiKeyCheck = optionsArgument.body;
+        bodyForPostMessage = optionsArgument.body;
+      } else {
+        bodyForApiKeyCheck = undefined;
+        bodyForPostMessage = input.body;
+      }
+    } else {
+      bodyForApiKeyCheck = undefined;
+      bodyForPostMessage = input.body;
+    }
+    return { actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage };
+  }
+
+  window.fetch = function(input, optionsArgument) {
+    let actualUrl;
+    let fetchCallArgs;
+    let effectiveOptions = {};
+    let bodyForApiKeyCheck;
+    let bodyForPostMessage;
+
+    if (typeof input === 'string') {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleStringInput(input, optionsArgument));
+    } else if (input instanceof Request) {
+      ({actualUrl, fetchCallArgs, effectiveOptions, bodyForApiKeyCheck, bodyForPostMessage} = handleRequestInput(input, optionsArgument));
+    } else {
+      return originalFetch.apply(window, [input, optionsArgument]);
+    }
+
+    effectiveOptions.method = effectiveOptions.method || 'GET';
+    if (!effectiveOptions.headers) {
+      effectiveOptions.headers = new Headers();
+    }
+
+
+    if (typeof actualUrl === 'string' && googleLlmBaseApiUrls.some((url) => actualUrl.startsWith(url))) {
+      let apiKeyIsNull = true;
+
+      const regex = new RegExp("models/([^:]+)");
+      const modelNameMatch = actualUrl.match(regex);
+      const modelName = modelNameMatch ? modelNameMatch[1] : 'unspecified';
+
+
+      try {
+        const urlObject = new URL(actualUrl);  // Use URL object for robust parsing
+        const apiKeyParam = urlObject.searchParams.get('key');
+        if (apiKeyParam) {
+          apiKeyIsNull = false;
+        }
+      } catch (e) {
+        // Continue checks even if URL parsing fails
+      }
+
+      if (apiKeyIsNull && effectiveOptions.headers) {
+        const h = new Headers(effectiveOptions.headers);
+        const apiKeyHeaderValue = h.get('X-API-Key') || h.get('x-api-key');
+        if (apiKeyHeaderValue) {
+          apiKeyIsNull = false;
+          return originalFetch.apply(window, fetchCallArgs);
+        }
+      }
+
+      if (apiKeyIsNull && effectiveOptions.method && ['POST', 'PUT', 'PATCH'].includes(effectiveOptions.method.toUpperCase()) && typeof bodyForApiKeyCheck === 'string') {
+        try {
+          const bodyData = JSON.parse(bodyForApiKeyCheck);
+          if (bodyData && bodyData.apiKey) {
+            apiKeyIsNull = false;
+            return originalFetch.apply(window, fetchCallArgs);
+          }
+        } catch (e) {
+          // Ignore JSON parsing errors
+        }
+      }
+
+      if(apiKeyIsNull) {
+        const promiseId = nextPromiseId++;
+        const promise = new Promise((resolve) => {
+          pendingFetchResolvers[promiseId] = (resolvedResponse) => {
+            delete pendingFetchResolvers[promiseId];
+            resolve(resolvedResponse);
+          };
+        });
+
+        let serializedBodyForPostMessage;
+        if (typeof bodyForPostMessage === 'string' || bodyForPostMessage == null) {
+            serializedBodyForPostMessage = bodyForPostMessage;
+        } else if (bodyForPostMessage instanceof ReadableStream) {
+            serializedBodyForPostMessage = null;
+        } else {
+            try {
+                serializedBodyForPostMessage = JSON.stringify(bodyForPostMessage);
+            } catch (e) {
+                serializedBodyForPostMessage = null;
+            }
+        }
+
+        const messageOptions = {
+            method: effectiveOptions.method,
+            headers: Object.fromEntries(new Headers(effectiveOptions.headers).entries()),
+            body: serializedBodyForPostMessage
+        };
+
+        window.parent.postMessage({
+          type: 'requestFetch',
+          url: actualUrl,
+          modelName: modelName,
+          options: messageOptions,
+          promiseId: promiseId,
+        }, '*');
+
+        return promise;
+      }
+      return originalFetch.apply(window, fetchCallArgs);
+    }
+    return originalFetch.apply(window, fetchCallArgs);
+  };
+
+  window.addEventListener('message', function(event) {
+    if (event.data && event.data.type === 'resolveFetch') {
+      const { promiseId, response } = event.data;
+      if (pendingFetchResolvers[promiseId]) {
+        try {
+          const reconstructedResponse = new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers: new Headers(response.headers),
+          });
+          pendingFetchResolvers[promiseId](reconstructedResponse);
+        } catch (error) {
+          pendingFetchResolvers[promiseId](new Response(null, { status: 500, statusText: "Interceptor Response Reconstruction Error" }));
+        }
+      }
+    }
+  });
+
+}))({"textModelName":"gemini-3.5-flash-lite","imageModelName":"imagen-4.0-generate-001","imageEditModelName":"gemini-3.1-flash-image","imageTransformModelName":"gemini-3-pro-image","videoModelName":"veo-2.0-generate-001","ttsModelName":"gemini-2.5-flash-preview-tts","deprecatedTextModelNames":["gemini-2.0-flash","gemini-2.5-flash","gemini-2.5-flash-preview-04-17","gemini-2.5-flash-preview-05-20","gemini-2.5-flash-preview-09-2025","gemini-3-flash-preview","gemini-3.8-flash"],"deprecatedImageModelNames":["imagen-3.0-generate-001","imagen-3.0-generate-002"],"deprecatedGenerateImageModelNames":["gemini-2.5-flash-image-preview","gemini-2.5-flash-image","gemini-3.1-flash-image-preview"],"deprecatedImageTransformModelNames":["gemini-3-pro-image-preview-11-2025"]})</script><script data-bard-client-injected="true">(function() {
+  const OVERLAY_SELECTOR =
+    'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"]';
+
+  function isVisibleOverlay(element) {
+    if (element.closest('[hidden], [aria-hidden="true"], [inert]')) {
+      return false;
+    }
+    if (window.getComputedStyle(element).visibility === 'hidden') {
+      return false;
+    }
+    for (let cur = element; cur; cur = cur.parentElement) {
+      if (window.getComputedStyle(cur).display === 'none') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function hasOpenOverlay() {
+    const candidates = document.querySelectorAll(OVERLAY_SELECTOR);
+    for (let i = 0; i < candidates.length; i++) {
+      if (isVisibleOverlay(candidates[i])) {
+        return true;
+      }
+    }
+    try {
+      if (document.querySelector('[popover]:popover-open')) {
+        return true;
+      }
+    } catch (e) {
+      // Ignore engines that do not support :popover-open.
+    }
+    return false;
+  }
+
+  function isNonEmptySearchInput(target) {
+    return (
+      Boolean(target) &&
+      target.tagName === 'INPUT' &&
+      typeof target.type === 'string' &&
+      target.type.toLowerCase() === 'search' &&
+      typeof target.value === 'string' &&
+      target.value.length > 0
+    );
+  }
+
+  function shouldIgnoreEscape(event) {
+    return (
+      event.key !== 'Escape' ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.isComposing ||
+      event.repeat ||
+      event.keyCode === 229 ||
+      isNonEmptySearchInput(event.target)
+    );
+  }
+
+  let shouldIgnoreCaptureState = false;
+
+  window.addEventListener(
+    'keydown',
+    function(event) {
+      if (event.key === 'Escape') {
+        shouldIgnoreCaptureState =
+          hasOpenOverlay() || isNonEmptySearchInput(event.target);
+      }
+    },
+    {capture: true},
+  );
+
+  window.addEventListener('keydown', function(event) {
+    if (
+      shouldIgnoreEscape(event) ||
+      event.defaultPrevented ||
+      shouldIgnoreCaptureState
+    ) {
+      return;
+    }
+    const wasBlockedOnCapture = shouldIgnoreCaptureState;
+    queueMicrotask(function() {
+      if (event.defaultPrevented || wasBlockedOnCapture) {
+        return;
+      }
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({'type': 'escapeKey'}, '*');
+      }
+    });
+  });
+})();</script><script data-bard-client-injected="true">(function() {
+  function normalizeSlug(str) {
+    try {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^p{L}p{N}s_-]/gu, '')
+        .replace(/s+/g, '-');
+    } catch (e) {
+      return str
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9s_-]/g, '')
+        .replace(/s+/g, '-');
+    }
+  }
+
+  function findTargetElement(hash) {
+    if (!hash || hash === '#') {
+      return null;
+    }
+    const rawId = hash.startsWith('#') ? hash.slice(1) : hash;
+    let decodedId = rawId;
+    try {
+      decodedId = decodeURIComponent(rawId);
+    } catch (e) {
+      // Ignore URI malformed errors.
+    }
+
+    // 1. Direct ID match (raw and decoded).
+    let target = document.getElementById(rawId) || document.getElementById(decodedId);
+    if (target) {
+      return target;
+    }
+
+    // 2. Name attribute match (<a name="...">).
+    try {
+      if (typeof CSS !== 'undefined' && CSS.escape) {
+        target =
+          document.querySelector('[name="' + CSS.escape(rawId) + '"]') ||
+          document.querySelector('[name="' + CSS.escape(decodedId) + '"]');
+      } else {
+        const namedElements = document.getElementsByName(rawId);
+        if (namedElements && namedElements.length > 0) {
+          return namedElements[0];
+        }
+      }
+    } catch (e) {
+      // Ignore querySelector syntax errors.
+    }
+    if (target) {
+      return target;
+    }
+
+    // 3. Match heading text by slug (for Markdown TOCs where headings lack explicit IDs).
+    const targetSlug = normalizeSlug(decodedId);
+    if (targetSlug) {
+      for (const heading of document.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        if (normalizeSlug(heading.textContent || '') === targetSlug) {
+          return heading;
+        }
+      }
+    }
+
+    return null;
+  }
+
+  document.addEventListener('click', function(event) {
+    const target = event.target;
+    const anchor = target && typeof target.closest === 'function' ? target.closest('a') : null;
+    if (!anchor) {
+      return;
+    }
+
+    const href = anchor.getAttribute('href');
+    if (
+      !href ||
+      href.trim().toLowerCase().startsWith('javascript:') ||
+      anchor.hasAttribute('download')
+    ) {
+      return;
+    }
+
+    // Check if the link is an in-page hash / anchor link.
+    if (href.startsWith('#')) {
+      event.preventDefault();
+      const targetElement = findTargetElement(href);
+      if (targetElement) {
+        targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+      }
+      return;
+    }
+
+    // Check if the URL has the same origin/pathname but with a hash.
+    try {
+      const url = new URL(anchor.href, window.location.href);
+      if (
+        url.hash &&
+        url.origin === window.location.origin &&
+        url.pathname === window.location.pathname
+      ) {
+        event.preventDefault();
+        const targetElement = findTargetElement(url.hash);
+        if (targetElement) {
+          targetElement.scrollIntoView({behavior: 'smooth', block: 'start'});
+        }
+        return;
+      }
+    } catch (e) {
+      // Fall through if URL parsing fails.
+    }
+
+    // For all external or full navigation links, prevent iframe-level navigation
+    // (which breaks in AGSA WebView or sandboxed iframes) and ensure they open
+    // safely in a new tab/window.
+    if (anchor.target !== '_blank') {
+      event.preventDefault();
+      window.open(anchor.href, '_blank', 'noopener,noreferrer');
+    }
+  }, {capture: true});
+})();</script><script data-bard-client-injected="true">(function(){'use strict';function a(){window.parent.postMessage({type:"interaction"},"*")}window.addEventListener("click",a,{capture:!0,passive:!0});window.addEventListener("touchstart",a,{capture:!0,passive:!0});window.addEventListener("keydown",a,{capture:!0,passive:!0});}).call(this);
+</script><script data-bard-client-injected="true">(function() {
+  const originalConsoleLog = console.log;
+  const originalConsoleError = console.error;
+
+    /**
+   * Normalizes an error event or a promise rejection reason into a structured error object.
+   * @param {*} errorEventOrReason The error object or reason.
+   * @return {object} Structured error data { message, name, stack }.
+   */
+  function getErrorObject(errorEventOrReason) {
+    if (errorEventOrReason instanceof Error) {
+      return {
+        message: errorEventOrReason.message,
+        name: errorEventOrReason.name,
+        stack: errorEventOrReason.stack,
+      };
+    }
+    // Fallback for non-Error objects.
+    try {
+      return {
+        message: JSON.stringify(errorEventOrReason),
+        name: 'UnknownErrorType',
+        stack: null,
+      };
+    } catch (e) {
+      return {
+        message: String(errorEventOrReason),
+        name: 'UnknownErrorTypeNonStringifiable',
+        stack: null,
+      };
+    }
+  }
+
+  /**
+   * Converts an array of arguments (from log/error) into a single string.
+   * Handles Error objects specially to include their message and stack.
+   * @param {Array<*>} args - Arguments passed to console methods.
+   * @return {string} A string representation of the arguments.
+   */
+  function stringifyArgs(args) {
+    return args
+      .map((arg) => {
+        if (arg instanceof Error) {
+          const {message, stack} = arg;
+          return `Error: ${message}${stack ? ('\nStack: ' + stack) : ''}`;
+        }
+        if (typeof arg === 'object' && arg !== null) {
+          try {
+            return JSON.stringify(arg);
+          } catch (error) {
+            return '[Circular Object]';
+          }
+        } else {
+          return String(arg);
+        }
+      })
+      .join(' ');
+  }
+
+  console.log = function(...args) {
+    const logString = stringifyArgs(args);
+    window.parent.postMessage({ type: 'log', message: logString }, '*');
+    originalConsoleLog.apply(console, args);
+  };
+
+  console.error = function(...args) {
+    let errorData;
+    if (args.length > 0 && args[0] instanceof Error) {
+      const err = args[0];
+      // If the first arg is an Error, capture its details.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        ...getErrorObject(err),
+        rawArgsString: stringifyArgs(args.slice(1)),
+        timestamp: new Date().toISOString(),
+      };
+    } else {
+      // If not an Error object, treat all args as a general error message.
+      errorData = {
+        type: 'error',
+        source: 'CONSOLE_ERROR',
+        message: stringifyArgs(args),
+        name: 'ConsoleLoggedError',
+        stack: null,
+        timestamp: new Date().toISOString(),
+      };
+    }
+    window.parent.postMessage(errorData, '*');
+    originalConsoleError.apply(console, args);
+  };
+
+  // Listen for global unhandled synchronous errors.
+  window.addEventListener('error', function(event) {
+    const errorDetails = event.error ? getErrorObject(event.error) : {
+      message: event.message,
+      name: 'GlobalError',
+      stack: null,
+      filename: event.filename,
+      lineno: event.lineno,
+      colno: event.colno,
+    };
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'global',
+      ...errorDetails,
+      message: errorDetails.message || event.message,
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+  // Listen for unhandled promise rejections (asynchronous errors).
+  window.addEventListener('unhandledrejection', function(event) {
+    const errorDetails = getErrorObject(event.reason);
+
+    window.parent.postMessage({
+      type: 'error',
+      source: 'unhandledrejection',
+      ...errorDetails,
+      message: errorDetails.message || 'Unhandled Promise Rejection',
+      timestamp: new Date().toISOString(),
+    }, '*');
+  });
+
+})();</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Freut Mich — Game Night Companion</title>
+  <meta name="theme-color" content="#0f172a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Freut Mich">
+  <meta name="mobile-web-app-capable" content="yes">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0%25' y1='0%25' x2='100%25' y2='100%25'%3E%3Cstop offset='0%25' stop-color='%238b5cf6'/%3E%3Cstop offset='100%25' stop-color='%2306b6d4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='192' height='192' rx='44' fill='url(%23g)'/%3E%3Ctext x='50%25' y='56%5' dominant-baseline='middle' text-anchor='middle' font-family='Inter,sans-serif' font-weight='800' font-size='84' fill='white'%3EFM%3C/text%3E%3C/svg%3E">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" crossorigin="anonymous"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&amp;family=Inter:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'Cairo', 'sans-serif'],
+            arabic: ['Cairo', 'Inter', 'sans-serif']
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #070b16;
+      background-image:
+        radial-gradient(circle at 12% 8%, rgba(139, 92, 246, 0.22), transparent 36%),
+        radial-gradient(circle at 88% 14%, rgba(6, 182, 212, 0.18), transparent 38%),
+        radial-gradient(circle at 50% 92%, rgba(245, 158, 11, 0.12), transparent 42%);
+      color: #f8fafc;
+      font-family: 'Inter', 'Cairo', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+    .glass-card {
+      background: linear-gradient(155deg, rgba(30, 41, 59, 0.78), rgba(15, 23, 42, 0.86));
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 20px 50px -18px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .nav-pill-active {
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.06));
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22), 0 8px 20px -8px rgba(56, 189, 248, 0.45);
+      color: #ffffff !important;
+    }
+    .btn-tap {
+      transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.18s ease, filter 0.18s ease;
+    }
+    .btn-tap:hover {
+      filter: brightness(1.06);
+    }
+    .btn-tap:active {
+      transform: scale(0.95);
+    }
+    .fancy-game-btn {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 12px 28px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.22s ease, filter 0.2s ease;
+    }
+    .fancy-game-btn::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(120deg, transparent 20%, rgba(255, 255, 255, 0.28) 50%, transparent 80%);
+      transform: translateX(-120%);
+      transition: transform 0.55s ease;
+      pointer-events: none;
+    }
+    .fancy-game-btn:hover::after {
+      transform: translateX(120%);
+    }
+    .fancy-game-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 18px 34px -12px rgba(139, 92, 246, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+    .fancy-game-btn:active {
+      transform: scale(0.96);
+    }
+    .view-enter {
+      animation: fadeSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(14px) scale(0.99); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+  </style>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:Inter, Cairo, sans-serif;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.fixed{position:fixed}.relative{position:relative}.sticky{position:sticky}.inset-0{inset:0px}.left-1\/2{left:50%}.top-0{top:0px}.top-20{top:5rem}.z-30{z-index:30}.z-50{z-index:50}.col-span-5{grid-column:span 5 / span 5}.col-span-7{grid-column:span 7 / span 7}.mx-auto{margin-left:auto;margin-right:auto}.mb-1{margin-bottom:0.25rem}.mt-0\.5{margin-top:0.125rem}.mt-1{margin-top:0.25rem}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.hidden{display:none}.h-10{height:2.5rem}.h-16{height:4rem}.h-2{height:0.5rem}.h-56{height:14rem}.h-8{height:2rem}.h-full{height:100%}.h-6{height:1.5rem}.min-h-\[84px\]{min-height:84px}.min-h-screen{min-height:100vh}.w-10{width:2.5rem}.w-2{width:0.5rem}.w-24{width:6rem}.w-56{width:14rem}.w-6{width:1.5rem}.w-8{width:2rem}.w-full{width:100%}.min-w-0{min-width:0px}.max-w-lg{max-width:32rem}.max-w-sm{max-width:24rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.-translate-x-1\/2{--tw-translate-x:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@keyframes pulse{50%{opacity:.5}}.animate-pulse{animation:pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite}.cursor-pointer{cursor:pointer}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.grid-cols-12{grid-template-columns:repeat(12, minmax(0, 1fr))}.grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-center{align-items:center}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.space-y-1\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.375rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.375rem * var(--tw-space-y-reverse))}.space-y-2 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.5rem * var(--tw-space-y-reverse))}.space-y-2\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.625rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.625rem * var(--tw-space-y-reverse))}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.break-all{word-break:break-all}.rounded-2xl{border-radius:1rem}.rounded-3xl{border-radius:1.5rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-b{border-bottom-width:1px}.border-amber-400\/25{border-color:rgb(251 191 36 / 0.25)}.border-amber-400\/30{border-color:rgb(251 191 36 / 0.3)}.border-amber-400\/35{border-color:rgb(251 191 36 / 0.35)}.border-amber-500\/30{border-color:rgb(245 158 11 / 0.3)}.border-amber-500\/40{border-color:rgb(245 158 11 / 0.4)}.border-cyan-400\/25{border-color:rgb(34 211 238 / 0.25)}.border-cyan-400\/30{border-color:rgb(34 211 238 / 0.3)}.border-cyan-500\/30{border-color:rgb(6 182 212 / 0.3)}.border-emerald-400\/35{border-color:rgb(52 211 153 / 0.35)}.border-emerald-500\/40{border-color:rgb(16 185 129 / 0.4)}.border-fuchsia-400\/25{border-color:rgb(232 121 249 / 0.25)}.border-fuchsia-400\/30{border-color:rgb(232 121 249 / 0.3)}.border-fuchsia-500\/30{border-color:rgb(217 70 239 / 0.3)}.border-indigo-400\/25{border-color:rgb(129 140 248 / 0.25)}.border-indigo-400\/30{border-color:rgb(129 140 248 / 0.3)}.border-indigo-500\/30{border-color:rgb(99 102 241 / 0.3)}.border-rose-400\/25{border-color:rgb(251 113 133 / 0.25)}.border-rose-400\/30{border-color:rgb(251 113 133 / 0.3)}.border-rose-500\/30{border-color:rgb(244 63 94 / 0.3)}.border-rose-500\/40{border-color:rgb(244 63 94 / 0.4)}.border-rose-500\/50{border-color:rgb(244 63 94 / 0.5)}.border-slate-600{--tw-border-opacity:1;border-color:rgb(71 85 105 / var(--tw-border-opacity, 1))}.border-slate-700{--tw-border-opacity:1;border-color:rgb(51 65 85 / var(--tw-border-opacity, 1))}.border-slate-800{--tw-border-opacity:1;border-color:rgb(30 41 59 / var(--tw-border-opacity, 1))}.border-white\/10{border-color:rgb(255 255 255 / 0.1)}.border-white\/15{border-color:rgb(255 255 255 / 0.15)}.border-white\/5{border-color:rgb(255 255 255 / 0.05)}.bg-\[\#070b16\]\/80{background-color:rgb(7 11 22 / 0.8)}.bg-\[\#0f172a\]{--tw-bg-opacity:1;background-color:rgb(15 23 42 / var(--tw-bg-opacity, 1))}.bg-amber-500{--tw-bg-opacity:1;background-color:rgb(245 158 11 / var(--tw-bg-opacity, 1))}.bg-amber-500\/15{background-color:rgb(245 158 11 / 0.15)}.bg-amber-500\/20{background-color:rgb(245 158 11 / 0.2)}.bg-cyan-500\/15{background-color:rgb(6 182 212 / 0.15)}.bg-cyan-500\/20{background-color:rgb(6 182 212 / 0.2)}.bg-emerald-400{--tw-bg-opacity:1;background-color:rgb(52 211 153 / var(--tw-bg-opacity, 1))}.bg-emerald-500{--tw-bg-opacity:1;background-color:rgb(16 185 129 / var(--tw-bg-opacity, 1))}.bg-emerald-500\/20{background-color:rgb(16 185 129 / 0.2)}.bg-fuchsia-500\/15{background-color:rgb(217 70 239 / 0.15)}.bg-fuchsia-500\/20{background-color:rgb(217 70 239 / 0.2)}.bg-indigo-500{--tw-bg-opacity:1;background-color:rgb(99 102 241 / var(--tw-bg-opacity, 1))}.bg-indigo-500\/15{background-color:rgb(99 102 241 / 0.15)}.bg-indigo-500\/20{background-color:rgb(99 102 241 / 0.2)}.bg-rose-500\/15{background-color:rgb(244 63 94 / 0.15)}.bg-rose-500\/20{background-color:rgb(244 63 94 / 0.2)}.bg-rose-600\/20{background-color:rgb(225 29 72 / 0.2)}.bg-rose-600\/25{background-color:rgb(225 29 72 / 0.25)}.bg-slate-700{--tw-bg-opacity:1;background-color:rgb(51 65 85 / var(--tw-bg-opacity, 1))}.bg-slate-800{--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.bg-slate-900{--tw-bg-opacity:1;background-color:rgb(15 23 42 / var(--tw-bg-opacity, 1))}.bg-slate-900\/70{background-color:rgb(15 23 42 / 0.7)}.bg-slate-900\/80{background-color:rgb(15 23 42 / 0.8)}.bg-slate-900\/90{background-color:rgb(15 23 42 / 0.9)}.bg-slate-950{--tw-bg-opacity:1;background-color:rgb(2 6 23 / var(--tw-bg-opacity, 1))}.bg-slate-950\/50{background-color:rgb(2 6 23 / 0.5)}.bg-slate-950\/80{background-color:rgb(2 6 23 / 0.8)}.bg-slate-950\/85{background-color:rgb(2 6 23 / 0.85)}.bg-white{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.bg-white\/15{background-color:rgb(255 255 255 / 0.15)}.bg-white\/5{background-color:rgb(255 255 255 / 0.05)}.bg-gradient-to-br{background-image:linear-gradient(to bottom right, var(--tw-gradient-stops))}.bg-gradient-to-r{background-image:linear-gradient(to right, var(--tw-gradient-stops))}.from-amber-400{--tw-gradient-from:#fbbf24 var(--tw-gradient-from-position);--tw-gradient-to:rgb(251 191 36 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-cyan-400{--tw-gradient-from:#22d3ee var(--tw-gradient-from-position);--tw-gradient-to:rgb(34 211 238 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-fuchsia-500{--tw-gradient-from:#d946ef var(--tw-gradient-from-position);--tw-gradient-to:rgb(217 70 239 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-indigo-500{--tw-gradient-from:#6366f1 var(--tw-gradient-from-position);--tw-gradient-to:rgb(99 102 241 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-rose-500{--tw-gradient-from:#f43f5e var(--tw-gradient-from-position);--tw-gradient-to:rgb(244 63 94 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-violet-500{--tw-gradient-from:#8b5cf6 var(--tw-gradient-from-position);--tw-gradient-to:rgb(139 92 246 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.via-fuchsia-500{--tw-gradient-to:rgb(217 70 239 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #d946ef var(--tw-gradient-via-position), var(--tw-gradient-to)}.via-orange-500{--tw-gradient-to:rgb(249 115 22 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #f97316 var(--tw-gradient-via-position), var(--tw-gradient-to)}.via-sky-500{--tw-gradient-to:rgb(14 165 233 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #0ea5e9 var(--tw-gradient-via-position), var(--tw-gradient-to)}.via-violet-600{--tw-gradient-to:rgb(124 58 237 / 0)  var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), #7c3aed var(--tw-gradient-via-position), var(--tw-gradient-to)}.to-amber-600{--tw-gradient-to:#d97706 var(--tw-gradient-to-position)}.to-blue-600{--tw-gradient-to:#2563eb var(--tw-gradient-to-position)}.to-cyan-400{--tw-gradient-to:#22d3ee var(--tw-gradient-to-position)}.to-pink-600{--tw-gradient-to:#db2777 var(--tw-gradient-to-position)}.to-purple-600{--tw-gradient-to:#9333ea var(--tw-gradient-to-position)}.p-0\.5{padding:0.125rem}.p-2{padding:0.5rem}.p-2\.5{padding:0.625rem}.p-3{padding:0.75rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.p-6{padding:1.5rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.py-3\.5{padding-top:0.875rem;padding-bottom:0.875rem}.py-4{padding-top:1rem;padding-bottom:1rem}.pb-10{padding-bottom:2.5rem}.pb-24{padding-bottom:6rem}.pt-1{padding-top:0.25rem}.pt-5{padding-top:1.25rem}.text-left{text-align:left}.text-center{text-align:center}.font-arabic{font-family:Cairo, Inter, sans-serif}.font-mono{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace}.text-2xl{font-size:1.5rem;line-height:2rem}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.text-xs{font-size:0.75rem;line-height:1rem}.font-black{font-weight:900}.font-bold{font-weight:700}.font-extrabold{font-weight:800}.font-medium{font-weight:500}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.leading-none{line-height:1}.leading-relaxed{line-height:1.625}.tracking-tight{letter-spacing:-0.025em}.tracking-wide{letter-spacing:0.025em}.tracking-wider{letter-spacing:0.05em}.text-amber-300{--tw-text-opacity:1;color:rgb(252 211 77 / var(--tw-text-opacity, 1))}.text-amber-400{--tw-text-opacity:1;color:rgb(251 191 36 / var(--tw-text-opacity, 1))}.text-cyan-300{--tw-text-opacity:1;color:rgb(103 232 249 / var(--tw-text-opacity, 1))}.text-cyan-400{--tw-text-opacity:1;color:rgb(34 211 238 / var(--tw-text-opacity, 1))}.text-emerald-300{--tw-text-opacity:1;color:rgb(110 231 183 / var(--tw-text-opacity, 1))}.text-emerald-400{--tw-text-opacity:1;color:rgb(52 211 153 / var(--tw-text-opacity, 1))}.text-fuchsia-300{--tw-text-opacity:1;color:rgb(240 171 252 / var(--tw-text-opacity, 1))}.text-indigo-300{--tw-text-opacity:1;color:rgb(165 180 252 / var(--tw-text-opacity, 1))}.text-rose-300{--tw-text-opacity:1;color:rgb(253 164 175 / var(--tw-text-opacity, 1))}.text-rose-400{--tw-text-opacity:1;color:rgb(251 113 133 / var(--tw-text-opacity, 1))}.text-slate-200{--tw-text-opacity:1;color:rgb(226 232 240 / var(--tw-text-opacity, 1))}.text-slate-300{--tw-text-opacity:1;color:rgb(203 213 225 / var(--tw-text-opacity, 1))}.text-slate-300\/90{color:rgb(203 213 225 / 0.9)}.text-slate-400{--tw-text-opacity:1;color:rgb(148 163 184 / var(--tw-text-opacity, 1))}.text-slate-950{--tw-text-opacity:1;color:rgb(2 6 23 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.underline{-webkit-text-decoration-line:underline;text-decoration-line:underline}.opacity-80{opacity:0.8}.opacity-90{opacity:0.9}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-violet-500\/30{--tw-shadow-color:rgb(139 92 246 / 0.3);--tw-shadow:var(--tw-shadow-colored)}.backdrop-blur-md{--tw-backdrop-blur:blur(12px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.backdrop-blur-xl{--tw-backdrop-blur:blur(24px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition-transform{transition-property:transform;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.selection\:bg-violet-500\/30 *::selection{background-color:rgb(139 92 246 / 0.3)}.selection\:text-white *::selection{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.selection\:bg-violet-500\/30::selection{background-color:rgb(139 92 246 / 0.3)}.selection\:text-white::selection{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.hover\:bg-amber-400:hover{--tw-bg-opacity:1;background-color:rgb(251 191 36 / var(--tw-bg-opacity, 1))}.hover\:bg-emerald-400:hover{--tw-bg-opacity:1;background-color:rgb(52 211 153 / var(--tw-bg-opacity, 1))}.hover\:bg-emerald-500\/30:hover{background-color:rgb(16 185 129 / 0.3)}.hover\:bg-indigo-400:hover{--tw-bg-opacity:1;background-color:rgb(129 140 248 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-600:hover{--tw-bg-opacity:1;background-color:rgb(71 85 105 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-700:hover{--tw-bg-opacity:1;background-color:rgb(51 65 85 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-800:hover{--tw-bg-opacity:1;background-color:rgb(30 41 59 / var(--tw-bg-opacity, 1))}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.focus\:border-amber-400:focus{--tw-border-opacity:1;border-color:rgb(251 191 36 / var(--tw-border-opacity, 1))}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}.group:hover .group-hover\:scale-105{--tw-scale-x:1.05;--tw-scale-y:1.05;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@media (min-width: 640px){.sm\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}}</style></head>
+<body class="min-h-screen flex flex-col selection:bg-violet-500/30 selection:text-white">
+  <header class="sticky top-0 z-30 bg-[#070b16]/80 backdrop-blur-xl border-b border-white/10">
+    <div class="max-w-lg mx-auto px-4 h-16 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 cursor-pointer group" onclick="switchTab('home')">
+        <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-violet-500 via-fuchsia-500 to-cyan-400 flex items-center justify-center font-extrabold text-white shadow-lg shadow-violet-500/30 group-hover:scale-105 transition-transform">FM</div>
+        <div>
+          <h1 class="text-base font-extrabold leading-none tracking-tight text-white">Freut Mich</h1>
+          <p class="text-[10px] font-medium text-slate-400 mt-1 tracking-wide uppercase">by jalak_</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
+        <button data-nav="imposter" onclick="switchTab('imposter')" class="px-2.5 py-1.5 rounded-xl bg-indigo-500/15 border border-indigo-400/30 text-indigo-300 text-xs font-bold btn-tap shrink-0">Imposter</button>
+        <button data-nav="topten" onclick="switchTab('topten')" class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/30 text-amber-300 text-xs font-bold btn-tap shrink-0">Top 10</button>
+        <button data-nav="trivia" onclick="switchTab('trivia')" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/15 border border-cyan-400/30 text-cyan-300 text-xs font-bold btn-tap shrink-0">Trivia</button>
+        <button data-nav="taboo" onclick="switchTab('taboo')" class="px-2.5 py-1.5 rounded-xl bg-rose-500/15 border border-rose-400/30 text-rose-300 text-xs font-bold btn-tap shrink-0">Taboo</button>
+        <button data-nav="charades" onclick="switchTab('charades')" class="px-2.5 py-1.5 rounded-xl bg-fuchsia-500/15 border border-fuchsia-400/30 text-fuchsia-300 text-xs font-bold btn-tap shrink-0">Acts</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-lg w-full mx-auto px-4 pt-5 pb-24">
+    <section id="view-home" class="view-enter space-y-4">
+      <div class="rounded-3xl glass-card border border-white/10 p-6 space-y-4 relative overflow-hidden">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/5 border border-white/10 text-[11px] font-bold text-cyan-300">
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          Bilingual Party Suite
+        </div>
+        <div class="space-y-1.5">
+          <h2 class="text-2xl font-extrabold tracking-tight text-white">Pick Your Game</h2>
+          <p class="text-sm text-slate-300/90 leading-relaxed">Curated party order with shine-sweep buttons, spotlight boards, and instant bilingual decks.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="installAppBtn" onclick="triggerInstallApp()" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-extrabold btn-tap">Install on Phone</button>
+          <button onclick="openInstallHelpModal()" class="px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-slate-200 text-xs font-bold btn-tap">iPhone / Android Steps</button>
+          <button onclick="downloadStandaloneHtml()" class="px-3 py-2 rounded-xl bg-slate-900/90 hover:bg-slate-800 border border-white/15 text-slate-300 text-xs font-bold btn-tap">Save HTML</button>
+        </div>
+        <div class="space-y-2.5 pt-1">
+          <button onclick="switchTab('imposter')" class="w-full py-4 px-4 rounded-2xl bg-gradient-to-r from-indigo-500 via-violet-600 to-purple-600 text-white font-extrabold text-sm flex items-center justify-between fancy-game-btn">
+            <span class="flex items-center gap-2.5">
+              <span class="px-2 py-0.5 rounded-lg bg-white/15 text-[10px] uppercase tracking-wider">Spotlight</span>
+              Imposter Undercover
+            </span>
+            <span class="text-xs opacity-90">Play →</span>
+          </button>
+
+          <div class="grid grid-cols-12 gap-2.5">
+            <button onclick="switchTab('topten')" class="col-span-7 py-4 px-4 rounded-2xl bg-gradient-to-br from-amber-400 via-orange-500 to-amber-600 text-slate-950 font-extrabold text-xs text-left flex flex-col justify-between min-h-[84px] fancy-game-btn">
+              <span class="text-[10px] uppercase tracking-wider font-black opacity-80">Host QR + Boards</span>
+              <span class="text-sm">Top Ten Board</span>
+            </button>
+            <button onclick="switchTab('trivia')" class="col-span-5 py-4 px-3.5 rounded-2xl bg-gradient-to-br from-cyan-400 via-sky-500 to-blue-600 text-slate-950 font-extrabold text-xs text-left flex flex-col justify-between min-h-[84px] fancy-game-btn">
+              <span class="text-[10px] uppercase tracking-wider font-black opacity-80">Streaks</span>
+              <span class="text-sm">Trivia Blitz</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5">
+            <button onclick="switchTab('taboo')" class="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 text-white font-extrabold text-xs flex items-center justify-between fancy-game-btn">
+              <span>Taboo Cards</span>
+              <span class="opacity-80">→</span>
+            </button>
+            <button onclick="switchTab('charades')" class="py-3.5 px-4 rounded-2xl bg-gradient-to-r from-fuchsia-500 to-purple-600 text-white font-extrabold text-xs flex items-center justify-between fancy-game-btn">
+              <span>Charades &amp; Acts</span>
+              <span class="opacity-80">→</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="rounded-3xl glass-card border border-white/10 p-4 grid grid-cols-2 gap-3 text-center">
+        <div class="rounded-2xl bg-slate-950/50 border border-white/5 p-3">
+          <div class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Team A Score</div>
+          <div id="globalScoreA" class="text-2xl font-extrabold text-emerald-400 mt-1">0</div>
+        </div>
+        <div class="rounded-2xl bg-slate-950/50 border border-white/5 p-3">
+          <div class="text-[10px] uppercase tracking-wider font-bold text-slate-400">Team B Score</div>
+          <div id="globalScoreB" class="text-2xl font-extrabold text-cyan-400 mt-1">0</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-topten" class="view-enter space-y-4 hidden">
+      <div class="flex items-center justify-between">
+        <button onclick="switchTab('home')" class="text-sm font-semibold text-slate-400 hover:text-white">← Hub</button>
+        <span class="px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-bold">Top Ten</span>
+      </div>
+
+      <div class="rounded-3xl glass-card border border-amber-400/25 p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <span id="topTenCatBadge" class="px-3 py-1 rounded-full bg-amber-500/15 text-amber-300 text-xs font-bold">كرة القدم</span>
+          <div class="inline-flex rounded-xl bg-slate-900 border border-slate-700 p-0.5">
+            <button onclick="setTopTenLang('ar')" id="topTenLangAr" class="px-2.5 py-1 rounded-lg text-[11px] font-bold font-arabic bg-amber-500 text-slate-950">عربي</button>
+            <button onclick="setTopTenLang('en')" id="topTenLangEn" class="px-2.5 py-1 rounded-lg text-[11px] font-bold text-slate-400">EN</button>
+          </div>
+        </div>
+
+        <h3 id="topTenPromptText" class="text-xl font-extrabold text-white text-center font-arabic">أكثر 10 أندية تتويجاً بدوري أبطال أوروبا</h3>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div class="rounded-2xl bg-slate-900 border border-slate-700 p-2.5 text-center">
+            <div class="text-[10px] font-bold uppercase text-slate-400">Turn</div>
+            <div id="topTenTurnTeam" class="text-sm font-extrabold text-amber-300 mt-0.5">Team A</div>
+          </div>
+          <div class="rounded-2xl bg-slate-900 border border-slate-700 p-2.5 text-center">
+            <div class="text-[10px] font-bold uppercase text-slate-400">Pot</div>
+            <div id="topTenPotPoints" class="text-lg font-extrabold text-emerald-400 mt-0.5">0</div>
+          </div>
+          <div class="rounded-2xl bg-slate-900 border border-slate-700 p-2.5 text-center">
+            <div class="text-[10px] font-bold uppercase text-slate-400">Strikes</div>
+            <div id="topTenStrikesDisplay" class="text-lg font-extrabold text-rose-400 mt-0.5">0 / 3</div>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-slate-900 border border-amber-500/30 p-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="text-xs font-extrabold text-amber-300">Host Answer Sheet &amp; Remote</div>
+            <div class="text-[11px] text-slate-400">Room: <span id="topTenRoomBadge" class="text-amber-300 font-mono">DFNG</span></div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button onclick="openTopTenHostQrModal()" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-extrabold btn-tap">Host QR</button>
+            <button onclick="openTopTenHostView()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-bold text-white btn-tap">Open Host View</button>
+            <button onclick="toggleOneTapHost()" id="oneTapHostBtn" class="px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-extrabold btn-tap">1-Tap Host</button>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-slate-900/70 border border-slate-800 p-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] font-bold text-slate-400">Host Code:</span>
+            <input id="topTenHostCodeInput" type="text" maxlength="8" placeholder="ABCD" class="w-24 px-2.5 py-1.5 rounded-xl bg-slate-950 border border-slate-700 text-amber-300 font-mono text-xs font-extrabold uppercase focus:outline-none focus:border-amber-400">
+            <button onclick="joinTopTenHostByCode()" class="px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-extrabold btn-tap">Join as Host</button>
+          </div>
+          <button onclick="copyTopTenHostLink()" class="text-[11px] font-bold text-slate-300 hover:text-white underline btn-tap">Copy Link</button>
+        </div>
+
+        <div id="topTenBoardSlots" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button onclick="revealTopTenSlot(0)" class="rounded-2xl border p-3 flex items-center justify-between gap-2 btn-tap bg-slate-900 border-slate-700 text-slate-300">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-6 h-6 rounded-lg bg-slate-800 text-amber-400 text-xs font-extrabold flex items-center justify-center">1</span>
+              <span class="text-sm font-bold truncate font-arabic">اضغط للكشف</span>
+            </div>
+            <span class="text-xs font-extrabold text-amber-300">100</span>
+          </button>
+        
+          <button onclick="revealTopTenSlot(1)" class="rounded-2xl border p-3 flex items-center justify-between gap-2 btn-tap bg-slate-900 border-slate-700 text-slate-300">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-6 h-6 rounded-lg bg-slate-800 text-amber-400 text-xs font-extrabold flex items-center justify-center">2</span>
+              <span class="text-sm font-bold truncate font-arabic">اضغط للكشف</span>
+            </div>
+            <span class="text-xs font-extrabold text-amber-300">90</span>
+          </button>
+        
+          <button onclick="revealTopTenSlot(2)" class="rounded-2xl border p-3 flex items-center justify-between gap-2 btn-tap bg-slate-900 border-slate-700 text-slate-300">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-6 h-6 rounded-lg bg-slate-800 text-amber-400 text-xs font-extrabold flex items-center justify-center">3</span>
+              <span class="text-sm font-bold truncate font-arabic">اضغط للكشف</span>
+            </div>
+            <span class="text-xs font-extrabold text-amber-300">80</span>
+          </button>
+        
+          <button onclick="revealTopTenSlot(3)" class="rounded-2xl border p-3 flex items-center justify-between gap-2 btn-tap bg-slate-900 border-slate-700 text-slate-300">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-6 h-6 rounded-lg bg-slate-800 text-amber-400 text-xs font-extrabold flex items-center justify-center">4</span>
+              <span class="text-sm font-bold truncate font-arabic">اضغط للكشف</span>
+            </div>
+            <span class="text-xs font-extrabold text-amber-300">70</span>
+          </button>
+        
+          <button onclick="revealTopTenSlot(4)" class="rounded-2xl border p-3 flex items-center justify-between gap-2 btn-tap bg-slate-900 border-slate-700 text-slate-300">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-6 h-6 rounded-lg bg-slate-800 text-amber-400 text-xs font-extrabold flex items-center justify-center">5</span>
+              <span class="text-sm font-bold truncate font-arabic">اضغط للكشف</span>
+            </div>
+            <span class="text-xs font-extrabold text-amber-300">60</span>
+          </button>
+        
+          <button onclick="revealTopTenSlot(5)" class="rounded-2xl border p-3 flex items-center justify-between gap-2 btn-tap bg-slate-900 border-slate-700 text-slate-300">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-6 h-6 rounded-lg bg-slate-800 text-amber-400 text-xs font-extrabold flex items-center justify-center">6</span>
+              <span class="text-sm font-bold truncate font-arabic">اضغط للكشف</span>
+            </div>
+            <span class="text-xs font-extrabold text-amber-300">50</span>
+          </button>
+        
+          <button onclick="revealTopTenSlot(6)" class="rounded-2xl border p-3 flex items-center justify-between gap-2 btn-tap bg-slate-900 border-slate-700 text-slate-300">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-6 h-6 rounded-lg bg-slate-800 text-amber-400 text-xs font-extrabold flex items-center justify-center">7</span>
+              <span class="text-sm font-bold truncate font-arabic">اضغط للكشف</span>
+            </div>
+            <span class="text-xs font-extrabold text-amber-300">40</span>
+          </button>
+        
+          <button onclick="revealTopTenSlot(7)" class="rounded-2xl border p-3 flex items-center justify-between gap-2 btn-tap bg-slate-900 border-slate-700 text-slate-300">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-6 h-6 rounded-lg bg-slate-800 text-amber-400 text-xs font-extrabold flex items-center justify-center">8</span>
+              <span class="text-sm font-bold truncate font-arabic">اضغط للكشف</span>
+            </div>
+            <span class="text-xs font-extrabold text-amber-300">30</span>
+          </button>
+        
+          <button onclick="revealTopTenSlot(8)" class="rounded-2xl border p-3 flex items-center justify-between gap-2 btn-tap bg-slate-900 border-slate-700 text-slate-300">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-6 h-6 rounded-lg bg-slate-800 text-amber-400 text-xs font-extrabold flex items-center justify-center">9</span>
+              <span class="text-sm font-bold truncate font-arabic">اضغط للكشف</span>
+            </div>
+            <span class="text-xs font-extrabold text-amber-300">20</span>
+          </button>
+        
+          <button onclick="revealTopTenSlot(9)" class="rounded-2xl border p-3 flex items-center justify-between gap-2 btn-tap bg-slate-900 border-slate-700 text-slate-300">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-6 h-6 rounded-lg bg-slate-800 text-amber-400 text-xs font-extrabold flex items-center justify-center">10</span>
+              <span class="text-sm font-bold truncate font-arabic">اضغط للكشف</span>
+            </div>
+            <span class="text-xs font-extrabold text-amber-300">10</span>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <button onclick="topTenStrike()" class="py-3 rounded-2xl bg-rose-600/20 border border-rose-500/40 text-rose-300 font-extrabold text-xs btn-tap">✕ Strike</button>
+          <button onclick="topTenClaimPot()" class="py-3 rounded-2xl bg-emerald-500 text-slate-950 font-extrabold text-xs btn-tap">✓ اضمنها</button>
+          <button onclick="nextTopTenPrompt()" class="py-3 rounded-2xl bg-amber-500 text-slate-950 font-extrabold text-xs btn-tap">Next Board</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- CHARADES / ACTS -->
+    <section id="view-charades" class="hidden view-enter space-y-4">
+      <div class="flex items-center justify-between">
+        <button onclick="switchTab('home')" class="text-sm font-semibold text-slate-400 hover:text-white">← Hub</button>
+        <span class="px-3 py-1 rounded-full bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/30 text-xs font-bold">Charades &amp; Acts</span>
+      </div>
+
+      <div class="rounded-3xl glass-card border border-fuchsia-400/25 p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <span id="charadesCat" class="px-3 py-1 rounded-full bg-fuchsia-500/15 text-fuchsia-300 text-xs font-bold">Category</span>
+          <span id="charadesTimer" class="px-3 py-1 rounded-full bg-slate-900 border border-slate-700 text-amber-300 font-mono text-xs font-extrabold">60s</span>
+        </div>
+
+        <div class="rounded-2xl bg-slate-900 border border-slate-700 p-6 text-center space-y-2">
+          <div class="text-[11px] uppercase tracking-wider text-slate-400 font-bold">Act It Out (No Talking)</div>
+          <div id="charadesPrompt" class="text-2xl font-extrabold text-white font-arabic">...</div>
+          <div id="charadesSub" class="text-xs text-slate-400">...</div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <button onclick="toggleCharadesTimer()" id="charadesTimerBtn" class="py-3 rounded-2xl bg-slate-900 border border-slate-700 text-amber-300 font-extrabold text-xs btn-tap">Start Timer</button>
+          <button onclick="charadesPass()" class="py-3 rounded-2xl bg-slate-700 text-white font-extrabold text-xs btn-tap">Pass</button>
+          <button onclick="charadesScore()" class="py-3 rounded-2xl bg-emerald-500 text-slate-950 font-extrabold text-xs btn-tap">+1 Got It</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TABOO -->
+    <section id="view-taboo" class="hidden view-enter space-y-4">
+      <div class="flex items-center justify-between">
+        <button onclick="switchTab('home')" class="text-sm font-semibold text-slate-400 hover:text-white">← Hub</button>
+        <span class="px-3 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold">Taboo Cards</span>
+      </div>
+
+      <div class="rounded-3xl glass-card border border-rose-400/25 p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-400">Describe without forbidden words</span>
+          <span id="tabooCounter" class="text-xs font-mono font-bold text-rose-300">1 / 12</span>
+        </div>
+
+        <div class="rounded-2xl bg-slate-900 border border-rose-500/40 p-5 text-center space-y-3">
+          <div id="tabooTarget" class="text-2xl font-extrabold text-white font-arabic">...</div>
+          <div class="flex flex-wrap justify-center gap-1.5" id="tabooForbidden"></div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <button onclick="tabooBuzz()" class="py-3 rounded-2xl bg-rose-600/25 border border-rose-500/50 text-rose-300 font-extrabold text-xs btn-tap">✕ Buzz (-1)</button>
+          <button onclick="tabooSkip()" class="py-3 rounded-2xl bg-slate-700 text-white font-extrabold text-xs btn-tap">Skip</button>
+          <button onclick="tabooCorrect()" class="py-3 rounded-2xl bg-emerald-500 text-slate-950 font-extrabold text-xs btn-tap">✓ Correct (+1)</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- IMPOSTER -->
+    <section id="view-imposter" class="hidden view-enter space-y-4">
+      <div class="flex items-center justify-between">
+        <button onclick="switchTab('home')" class="text-sm font-semibold text-slate-400 hover:text-white">← Hub</button>
+        <span class="px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs font-bold">Imposter</span>
+      </div>
+
+      <div class="rounded-3xl glass-card border border-indigo-400/25 p-5 space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <label class="text-xs font-bold text-slate-300">Players:</label>
+          <div class="flex items-center gap-2">
+            <button onclick="changeImposterPlayers(-1)" class="w-8 h-8 rounded-xl bg-slate-900 border border-slate-700 font-extrabold btn-tap">-</button>
+            <span id="imposterPlayerCount" class="text-sm font-extrabold text-indigo-300 w-6 text-center">5</span>
+            <button onclick="changeImposterPlayers(1)" class="w-8 h-8 rounded-xl bg-slate-900 border border-slate-700 font-extrabold btn-tap">+</button>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-slate-900 border border-slate-700 p-6 text-center space-y-3">
+          <div id="imposterTurnLabel" class="text-xs font-bold uppercase text-indigo-300">Player 1 of 5</div>
+          <div id="imposterSecretBox" class="text-2xl font-extrabold text-white font-arabic py-3">Pass phone &amp; tap reveal</div>
+          <button onclick="revealImposterPlayer()" id="imposterActionBtn" class="w-full py-3 rounded-2xl bg-indigo-500 hover:bg-indigo-400 text-white font-extrabold text-sm btn-tap">Reveal My Word</button>
+        </div>
+
+        <button onclick="newImposterRound()" class="w-full py-2.5 rounded-2xl bg-slate-700 hover:bg-slate-600 text-xs font-extrabold text-white btn-tap">New Secret Round</button>
+      </div>
+    </section>
+
+    <!-- TRIVIA BLITZ -->
+    <section id="view-trivia" class="hidden view-enter space-y-4">
+      <div class="flex items-center justify-between">
+        <button onclick="switchTab('home')" class="text-sm font-semibold text-slate-400 hover:text-white">← Hub</button>
+        <span class="px-3 py-1 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/30 text-xs font-bold">Trivia Blitz</span>
+      </div>
+
+      <div class="rounded-3xl glass-card border border-cyan-400/25 p-5 space-y-4">
+        <div class="flex items-center justify-between">
+          <span id="triviaCat" class="px-3 py-1 rounded-full bg-cyan-500/15 text-cyan-300 text-xs font-bold">General</span>
+          <span id="triviaScore" class="text-xs font-extrabold text-emerald-400">Streak: 0</span>
+        </div>
+
+        <h3 id="triviaQuestion" class="text-lg font-extrabold text-white font-arabic">...</h3>
+        <div id="triviaOptions" class="space-y-2"></div>
+        <button onclick="nextTriviaQuestion()" class="w-full py-2.5 rounded-2xl bg-slate-700 hover:bg-slate-600 text-xs font-extrabold text-white btn-tap">Next Question</button>
+      </div>
+    </section>
+  </main>
+
+  <div id="topTenHostQrModal" class="fixed inset-0 z-50 hidden bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4">
+    <div class="w-full max-w-sm rounded-3xl glass-card border border-amber-400/35 p-6 text-center space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-bold uppercase tracking-wider text-amber-400">Top 10 Host QR Code</span>
+        <button onclick="closeTopTenHostQrModal()" class="text-slate-400 hover:text-white text-lg font-bold btn-tap">✕</button>
+      </div>
+      <div id="topTenHostQrBoardTitle" class="text-sm font-extrabold text-white font-arabic">Board</div>
+      <div class="mx-auto w-56 h-56 rounded-2xl bg-white p-3 flex items-center justify-center overflow-hidden">
+        <div id="topTenHostQrBox" class="w-full h-full flex items-center justify-center"></div>
+        <canvas id="topTenHostQrCanvas" width="200" height="200" class="hidden"></canvas>
+      </div>
+      <div id="topTenHostQrUrlPreview" class="text-[10px] text-slate-400 break-all font-mono bg-slate-950/80 border border-slate-800 rounded-xl p-2"></div>
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="copyTopTenHostLink()" class="py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 btn-tap">Copy Host Link</button>
+        <button onclick="openTopTenHostView()" class="py-2.5 rounded-xl bg-amber-500 text-xs font-extrabold text-slate-950 btn-tap">Open Host View</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="topTenHostController" class="fixed inset-0 z-50 hidden bg-[#0f172a] overflow-y-auto p-4">
+    <div class="max-w-lg mx-auto space-y-4 pb-10">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[11px] font-bold">Host Answer Sheet</span>
+          <h2 id="hostBoardQuestion" class="text-lg font-extrabold text-white mt-1 font-arabic">Board Question</h2>
+        </div>
+        <button onclick="exitTopTenHostView()" class="px-3.5 py-2 rounded-xl bg-slate-800 border border-slate-700 text-xs font-bold text-white btn-tap">Exit Host</button>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 text-center">
+          <div class="text-[10px] font-bold uppercase text-slate-400">Turn</div>
+          <div id="hostTurnLabel" class="text-sm font-extrabold text-amber-300 mt-0.5">Team A</div>
+        </div>
+        <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 text-center">
+          <div class="text-[10px] font-bold uppercase text-slate-400">Pot</div>
+          <div id="hostPotLabel" class="text-sm font-extrabold text-emerald-400 mt-0.5">0</div>
+        </div>
+        <div class="rounded-2xl bg-slate-900 border border-slate-800 p-2.5 text-center">
+          <div class="text-[10px] font-bold uppercase text-slate-400">Strikes</div>
+          <div id="hostStrikesLabel" class="text-sm font-extrabold text-rose-400 mt-0.5">0 / 3</div>
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <button onclick="hostTriggerStrike()" class="py-3 rounded-2xl bg-rose-600/20 border border-rose-500/40 text-rose-300 font-extrabold text-xs btn-tap">✕ Strike</button>
+        <button onclick="hostTriggerBank()" class="py-3 rounded-2xl bg-emerald-500 text-slate-950 font-extrabold text-xs btn-tap">✓ اضمنها</button>
+        <button onclick="hostTriggerNextBoard()" class="py-3 rounded-2xl bg-amber-500 text-slate-950 font-extrabold text-xs btn-tap">Next Board</button>
+      </div>
+      <div id="hostAnswerSlots" class="space-y-2"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-800 border border-slate-600 text-white text-xs font-bold shadow-2xl hidden">New Imposter round ready</div>
+
+  <div id="installHelpModal" class="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 hidden">
+    <div class="w-full max-w-sm rounded-3xl glass-card border border-emerald-400/35 p-6 space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-bold uppercase tracking-wider text-emerald-300">Install Freut Mich</span>
+        <button onclick="closeInstallHelpModal()" class="text-slate-400 hover:text-white text-lg font-bold btn-tap">✕</button>
+      </div>
+      <div class="space-y-3 text-xs text-slate-200 leading-relaxed">
+        <div class="rounded-2xl bg-slate-900/80 border border-white/10 p-3">
+          <div class="font-extrabold text-white mb-1">iPhone / iPad (Safari)</div>
+          <div>1. Open your GitHub Pages link in <strong>Safari</strong>.<br>2. Tap <strong>Share</strong> (square with arrow).<br>3. Tap <strong>Add to Home Screen</strong>.</div>
+        </div>
+        <div class="rounded-2xl bg-slate-900/80 border border-white/10 p-3">
+          <div class="font-extrabold text-white mb-1">Android (Chrome)</div>
+          <div>1. Tap <strong>Install on Phone</strong> above, or tap <strong>⋮</strong>.<br>2. Choose <strong>Install app</strong> / <strong>Add to Home screen</strong>.</div>
+        </div>
+      </div>
+      <button onclick="closeInstallHelpModal()" class="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 text-xs font-extrabold btn-tap">Got It</button>
+    </div>
+  </div>
+
+  <script>
+    const LIVE_SITE_BASE = 'https://aazizanas00.github.io/freut-mich/';
+
+    // PWA Install Prompt & Offline Service Worker
+    let deferredInstallPrompt = null;
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      const btn = document.getElementById('installAppBtn');
+      if (btn) btn.textContent = 'Install App (Ready)';
+    });
+
+    function triggerInstallApp() {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        deferredInstallPrompt.userChoice.then((choice) => {
+          if (choice.outcome === 'accepted') showToast('Installing Freut Mich...');
+          deferredInstallPrompt = null;
+        });
+      } else {
+        openInstallHelpModal();
+      }
+    }
+
+    function openInstallHelpModal() {
+      document.getElementById('installHelpModal')?.classList.remove('hidden');
+    }
+
+    function closeInstallHelpModal() {
+      document.getElementById('installHelpModal')?.classList.add('hidden');
+    }
+
+    function downloadStandaloneHtml() {
+      try {
+        const html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'freut-mich.html';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        showToast('Downloaded freut-mich.html');
+      } catch {
+        showToast('Open in browser to save');
+      }
+    }
+
+    if ('serviceWorker' in navigator && /^https?:$/i.test(window.location.protocol)) {
+      const swCode = `
+        const CACHE = 'freut-mich-v2';
+        self.addEventListener('install', (e) => {
+          e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.json']).catch(() => {})));
+          self.skipWaiting();
+        });
+        self.addEventListener('activate', (e) => {
+          e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))));
+          self.clients.claim();
+        });
+        self.addEventListener('fetch', (e) => {
+          if (e.request.method !== 'GET') return;
+          e.respondWith(
+            caches.match(e.request).then((cached) => cached || fetch(e.request).then((res) => {
+              const copy = res.clone();
+              caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
+              return res;
+            }).catch(() => cached))
+          );
+        });
+      `;
+      const swBlob = new Blob([swCode], { type: 'application/javascript' });
+      const swUrl = URL.createObjectURL(swBlob);
+      navigator.serviceWorker.register(swUrl).catch(() => {});
+    }
+
+    // Check if already running as an installed PWA
+    window.addEventListener('DOMContentLoaded', () => {
+      const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+      const btn = document.getElementById('installAppBtn');
+      if (isStandalone && btn) {
+        btn.textContent = 'Installed ✓';
+        btn.classList.remove('bg-emerald-500', 'hover:bg-emerald-400');
+        btn.classList.add('bg-slate-800', 'text-emerald-300', 'border', 'border-emerald-500/40');
+      }
+    });
+
+    // Bilingual Game Data Banks (restored so all buttons & games run without ReferenceError)
+    const topTenBoards = [
+      {
+        catAr: 'كرة القدم', catEn: 'Football',
+        qAr: 'أكثر 10 أندية تتويجاً بدوري أبطال أوروبا',
+        qEn: 'Top 10 UEFA Champions League winners',
+        items: [
+          ['ريال مدريد', 'Real Madrid'], ['ميلان', 'AC Milan'], ['بايرن ميونخ', 'Bayern Munich'],
+          ['ليفربول', 'Liverpool'], ['برشلونة', 'Barcelona'], ['أياكس', 'Ajax'],
+          ['إنتر ميلان', 'Inter Milan'], ['مانشستر يونايتد', 'Man United'], ['يوفنتوس', 'Juventus'],
+          ['تشيلسي', 'Chelsea']
+        ]
+      },
+      {
+        catAr: 'الأكل', catEn: 'Food',
+        qAr: 'أشهر 10 أكلات سريعة حول العالم',
+        qEn: 'Top 10 fast foods around the world',
+        items: [
+          ['برجر', 'Burger'], ['بيتزا', 'Pizza'], ['شاورما', 'Shawarma'],
+          ['تاكو', 'Taco'], ['دجاج مقلي', 'Fried Chicken'], ['هوت دوغ', 'Hot Dog'],
+          ['نودلز', 'Noodles'], ['ساندويتش', 'Sandwich'], ['بطاطس مقلية', 'Fries'],
+          ['فلافل', 'Falafel']
+        ]
+      },
+      {
+        catAr: 'الجغرافيا', catEn: 'Geography',
+        qAr: 'أكبر 10 دول عربية من حيث المساحة',
+        qEn: 'Top 10 Arab countries by area',
+        items: [
+          ['الجزائر', 'Algeria'], ['السعودية', 'Saudi Arabia'], ['السودان', 'Sudan'],
+          ['ليبيا', 'Libya'], ['موريتانيا', 'Mauritania'], ['مصر', 'Egypt'],
+          ['المغرب', 'Morocco'], ['اليمن', 'Yemen'], ['العراق', 'Iraq'],
+          ['عُمان', 'Oman']
+        ]
+      }
+    ];
+
+    const charadesDeck = [
+      { cat: 'Movies', ar: 'مهمة مستحيلة', en: 'Mission Impossible' },
+      { cat: 'Daily Life', ar: 'تأخير المنبه الصباحي', en: 'Hitting Snooze' },
+      { cat: 'Sports', ar: 'ركلة جزاء حاسمة', en: 'Penalty Shootout' },
+      { cat: 'Food', ar: 'أكل شاورما ساخنة', en: 'Eating Hot Shawarma' },
+      { cat: 'Tech', ar: 'واي فاي بطيء جداً', en: 'Terrible Wi-Fi' },
+      { cat: 'Travel', ar: 'ضياع الحقيبة في المطار', en: 'Lost Luggage' }
+    ];
+
+    const tabooDeck = [
+      { target: 'قهوة', forbidden: ['كافيين', 'إسبريسو', 'فنجان', 'صباح', 'مقهى'] },
+      { target: 'كرة القدم', forbidden: ['هدف', 'ملعب', 'حكم', 'ميسي', 'رونالدو'] },
+      { target: 'السفر', forbidden: ['مطار', 'طائرة', 'جواز', 'فندق', 'حقيبة'] },
+      { target: 'الإنترنت', forbidden: ['واي فاي', 'راوتر', 'جوجل', 'نت', 'تحميل'] },
+      { target: 'المطر', forbidden: ['سحاب', 'شتاء', 'مظلة', 'رعد', 'بلل'] }
+    ];
+
+    const imposterPacks = [
+      { word: 'المطار', hint: 'سفر' },
+      { word: 'المستشفى', hint: 'علاج' },
+      { word: 'الملعب', hint: 'جمهور' },
+      { word: 'السينما', hint: 'فشار' },
+      { word: 'المطعم', hint: 'قائمة' }
+    ];
+
+    const triviaDeck = [
+      { cat: 'Geography', q: 'ما هي عاصمة اليابان؟', opts: ['سيول', 'طوكيو', 'بكين', 'بانكوك'], ans: 1 },
+      { cat: 'Space', q: 'أي كوكب يُعرف بالكوكب الأحمر؟', opts: ['زحل', 'المريخ', 'المشتري', 'عطارد'], ans: 1 },
+      { cat: 'Science', q: 'ما هو أسرع حيوان بري؟', opts: ['الأسد', 'الفهد', 'الحصان', 'الذئب'], ans: 1 },
+      { cat: 'Football', q: 'كم عدد لاعبي فريق كرة القدم داخل الملعب؟', opts: ['9', '10', '11', '12'], ans: 2 }
+    ];
+
+    let charadesIdx = 0;
+    let charadesScoreVal = 0;
+    let charadesTime = 60;
+    let charadesInterval = null;
+
+    let tabooIdx = 0;
+    let tabooScoreVal = 0;
+
+    let imposterPlayers = 5;
+    let imposterPack = imposterPacks[0];
+    let imposterIndex = 0;
+    let imposterIdx = 0;
+    let imposterRevealed = false;
+
+    let triviaIdx = 0;
+    let triviaStreak = 0;
+
+    let topTenLang = 'ar';
+    let topTenBoardIdx = 0;
+    let topTenRevealed = Array(10).fill(false);
+    let topTenActiveTeam = 'A';
+    let topTenScores = { A: 0, B: 0 };
+    let topTenPot = 0;
+    let topTenStrikes = 0;
+    const TOP_TEN_SYNC_KEY = 'freut_mich_topten_sync_v1';
+
+    let topTenRoomCode = (() => {
+      try {
+        const r = new URL(window.location.href).searchParams.get('room');
+        if (r) return r.toUpperCase().slice(0, 8);
+      } catch {}
+      const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      return Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    })();
+
+    const topTenChannel = ('BroadcastChannel' in window)
+      ? new BroadcastChannel(`freut_mich_topten_${topTenRoomCode}`)
+      : null;
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.add('hidden'), 2000);
+    }
+
+    function switchTab(tab) {
+      ['home', 'topten', 'charades', 'taboo', 'imposter', 'trivia'].forEach(v => {
+        document.getElementById(`view-${v}`).classList.toggle('hidden', v !== tab);
+      });
+      document.querySelectorAll('[data-nav]').forEach(btn => {
+        btn.classList.toggle('nav-pill-active', btn.dataset.nav === tab);
+      });
+      if (tab === 'topten') renderTopTenBoard();
+      if (tab === 'charades') renderCharades();
+      if (tab === 'taboo') renderTaboo();
+      if (tab === 'imposter') renderImposter();
+      if (tab === 'trivia') renderTrivia();
+      syncGlobalScores();
+    }
+
+    function syncGlobalScores() {
+      const a = document.getElementById('globalScoreA');
+      const b = document.getElementById('globalScoreB');
+      if (a) a.textContent = topTenScores.A + charadesScoreVal + tabooScoreVal;
+      if (b) b.textContent = topTenScores.B + triviaStreak * 10;
+    }
+
+    function renderCharades() {
+      const card = charadesDeck[charadesIdx % charadesDeck.length];
+      document.getElementById('charadesCat').textContent = card.cat;
+      document.getElementById('charadesPrompt').textContent = card.ar;
+      document.getElementById('charadesSub').textContent = `${card.en} • Score: ${charadesScoreVal}`;
+      document.getElementById('charadesTimer').textContent = `${charadesTime}s`;
+    }
+
+    function toggleCharadesTimer() {
+      const btn = document.getElementById('charadesTimerBtn');
+      if (charadesInterval) {
+        clearInterval(charadesInterval);
+        charadesInterval = null;
+        btn.textContent = 'Start Timer';
+        return;
+      }
+      btn.textContent = 'Pause';
+      charadesInterval = setInterval(() => {
+        charadesTime--;
+        if (charadesTime <= 0) {
+          clearInterval(charadesInterval);
+          charadesInterval = null;
+          charadesTime = 60;
+          btn.textContent = 'Start Timer';
+          showToast("Time's up!");
+        }
+        renderCharades();
+      }, 1000);
+    }
+
+    function charadesPass() { charadesIdx = (charadesIdx + 1) % charadesDeck.length; renderCharades(); }
+    function charadesScore() { charadesScoreVal++; charadesIdx = (charadesIdx + 1) % charadesDeck.length; syncGlobalScores(); renderCharades(); showToast('+1 Charades!'); }
+
+    function renderTaboo() {
+      const card = tabooDeck[tabooIdx % tabooDeck.length];
+      document.getElementById('tabooCounter').textContent = `${(tabooIdx % tabooDeck.length) + 1} / ${tabooDeck.length} • Score: ${tabooScoreVal}`;
+      document.getElementById('tabooTarget').textContent = card.target;
+      document.getElementById('tabooForbidden').innerHTML = card.forbidden.map(w => `<span class="px-2.5 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-200 text-xs font-bold font-arabic">${escapeHtml(w)}</span>`).join('');
+    }
+
+    function tabooBuzz() { tabooScoreVal = Math.max(0, tabooScoreVal - 1); tabooIdx = (tabooIdx + 1) % tabooDeck.length; syncGlobalScores(); renderTaboo(); showToast('Buzzed! -1'); }
+    function tabooSkip() { tabooIdx = (tabooIdx + 1) % tabooDeck.length; renderTaboo(); }
+    function tabooCorrect() { tabooScoreVal++; tabooIdx = (tabooIdx + 1) % tabooDeck.length; syncGlobalScores(); renderTaboo(); showToast('Correct! +1'); }
+
+    function newImposterRound() {
+      imposterPack = imposterPacks[Math.floor(Math.random() * imposterPacks.length)];
+      imposterIndex = Math.floor(Math.random() * imposterPlayers);
+      imposterIdx = 0;
+      imposterRevealed = false;
+      renderImposter();
+      showToast('New Imposter round ready');
+    }
+
+    function changeImposterPlayers(delta) {
+      imposterPlayers = Math.max(3, Math.min(12, imposterPlayers + delta));
+      newImposterRound();
+    }
+
+    function renderImposter() {
+      document.getElementById('imposterPlayerCount').textContent = imposterPlayers;
+      document.getElementById('imposterTurnLabel').textContent = `Player ${imposterIdx + 1} of ${imposterPlayers}`;
+      const box = document.getElementById('imposterSecretBox');
+      const btn = document.getElementById('imposterActionBtn');
+      if (!imposterRevealed) {
+        box.textContent = 'Pass phone & tap reveal';
+        btn.textContent = 'Reveal My Word';
+      } else {
+        const isImp = imposterIdx === imposterIndex;
+        box.textContent = isImp ? `IMPOSTER (Hint: ${imposterPack.hint})` : imposterPack.word;
+        btn.textContent = imposterIdx + 1 < imposterPlayers ? 'Hide & Next Player' : 'All Revealed (Start Discussion)';
+      }
+    }
+
+    function revealImposterPlayer() {
+      if (!imposterRevealed) {
+        imposterRevealed = true;
+      } else if (imposterIdx + 1 < imposterPlayers) {
+        imposterIdx++;
+        imposterRevealed = false;
+      } else {
+        showToast('Discuss and vote for the Imposter!');
+      }
+      renderImposter();
+    }
+
+    function renderTrivia() {
+      const q = triviaDeck[triviaIdx % triviaDeck.length];
+      document.getElementById('triviaCat').textContent = q.cat;
+      document.getElementById('triviaScore').textContent = `Streak: ${triviaStreak}`;
+      document.getElementById('triviaQuestion').textContent = q.q;
+      document.getElementById('triviaOptions').innerHTML = q.opts.map((opt, idx) => `
+        <button onclick="answerTrivia(${idx})" class="w-full py-3 px-4 rounded-2xl bg-slate-900 hover:bg-slate-700 border border-slate-700 text-left text-sm font-bold text-white font-arabic btn-tap">${escapeHtml(opt)}</button>
+      `).join('');
+    }
+
+    function answerTrivia(idx) {
+      const q = triviaDeck[triviaIdx % triviaDeck.length];
+      if (idx === q.ans) {
+        triviaStreak++;
+        showToast('Correct! 🔥');
+      } else {
+        triviaStreak = 0;
+        showToast(`Wrong! Answer: ${q.opts[q.ans]}`);
+      }
+      syncGlobalScores();
+      triviaIdx = (triviaIdx + 1) % triviaDeck.length;
+      renderTrivia();
+    }
+
+    function nextTriviaQuestion() { triviaIdx = (triviaIdx + 1) % triviaDeck.length; renderTrivia(); }
+
+    function setTopTenLang(lang) {
+      topTenLang = lang;
+      document.getElementById('topTenLangAr').className = `px-2.5 py-1 rounded-lg text-[11px] font-bold font-arabic ${lang === 'ar' ? 'bg-amber-500 text-slate-950' : 'text-slate-400'}`;
+      document.getElementById('topTenLangEn').className = `px-2.5 py-1 rounded-lg text-[11px] font-bold ${lang === 'en' ? 'bg-amber-500 text-slate-950' : 'text-slate-400'}`;
+      renderTopTenBoard();
+    }
+
+    function renderTopTenBoard() {
+      const board = topTenBoards[topTenBoardIdx % topTenBoards.length];
+      document.getElementById('topTenRoomBadge').textContent = topTenRoomCode;
+      document.getElementById('topTenCatBadge').textContent = topTenLang === 'ar' ? board.catAr : board.catEn;
+      document.getElementById('topTenPromptText').textContent = topTenLang === 'ar' ? board.qAr : board.qEn;
+      document.getElementById('topTenTurnTeam').textContent = `Team ${topTenActiveTeam}`;
+      document.getElementById('topTenPotPoints').textContent = topTenPot;
+      document.getElementById('topTenStrikesDisplay').textContent = `${topTenStrikes} / 3`;
+
+      document.getElementById('topTenBoardSlots').innerHTML = board.items.map((pair, idx) => {
+        const isOpen = topTenRevealed[idx];
+        const pts = (10 - idx) * 10;
+        const label = topTenLang === 'ar' ? pair[0] : pair[1];
+        return `
+          <button onclick="revealTopTenSlot(${idx})" class="rounded-2xl border p-3 flex items-center justify-between gap-2 btn-tap ${isOpen ? 'bg-emerald-500/15 border-emerald-400 text-white' : 'bg-slate-900 border-slate-700 text-slate-300'}">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="w-6 h-6 rounded-lg ${isOpen ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-amber-400'} text-xs font-extrabold flex items-center justify-center">${idx + 1}</span>
+              <span class="text-sm font-bold truncate ${topTenLang === 'ar' ? 'font-arabic' : ''}">${isOpen ? escapeHtml(label) : (topTenLang === 'ar' ? 'اضغط للكشف' : 'Tap to reveal')}</span>
+            </div>
+            <span class="text-xs font-extrabold text-amber-300">${pts}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function revealTopTenSlot(idx) {
+      if (topTenRevealed[idx]) return;
+      topTenRevealed[idx] = true;
+      topTenPot += (10 - idx) * 10;
+      renderTopTenBoard();
+    }
+
+    function topTenStrike() {
+      topTenStrikes++;
+      if (topTenStrikes >= 3) {
+        topTenStrikes = 0;
+        topTenPot = 0;
+        topTenActiveTeam = topTenActiveTeam === 'A' ? 'B' : 'A';
+        showToast('3 strikes! Pot cleared.');
+      } else {
+        topTenActiveTeam = topTenActiveTeam === 'A' ? 'B' : 'A';
+        showToast(`Strike ${topTenStrikes}/3`);
+      }
+      renderTopTenBoard();
+    }
+
+    function topTenClaimPot() {
+      if (!topTenPot) return showToast('Reveal an answer first');
+      topTenScores[topTenActiveTeam] += topTenPot;
+      showToast(`اضمنها! +${topTenPot} for Team ${topTenActiveTeam}`);
+      topTenPot = 0;
+      topTenStrikes = 0;
+      renderTopTenBoard();
+    }
+
+    function nextTopTenPrompt() {
+      topTenBoardIdx = (topTenBoardIdx + 1) % topTenBoards.length;
+      topTenRevealed = Array(10).fill(false);
+      topTenPot = 0;
+      topTenStrikes = 0;
+      topTenActiveTeam = topTenActiveTeam === 'A' ? 'B' : 'A';
+      renderTopTenBoard();
+      syncTopTenHostController();
+    }
+
+    function buildTopTenHostUrl() {
+      const params = new URLSearchParams({
+        host: 'topten',
+        room: topTenRoomCode,
+        b: String(topTenBoardIdx % topTenBoards.length),
+        l: topTenLang
+      });
+      const isHttp = /^https?:$/i.test(window.location.protocol);
+      const base = isHttp
+        ? `${window.location.origin}${window.location.pathname}`
+        : LIVE_SITE_BASE;
+      const query = params.toString();
+      return `${base}?${query}#${query}`;
+    }
+
+    function renderQrCodeToCanvas(canvas, text) {
+      const box = document.getElementById('topTenHostQrBox');
+      const preview = document.getElementById('topTenHostQrUrlPreview');
+      if (preview) preview.textContent = text;
+      if (!box) return;
+
+      box.innerHTML = '';
+
+      if (window.QRCode && typeof window.QRCode === 'function') {
+        try {
+          new window.QRCode(box, {
+            text,
+            width: 196,
+            height: 196,
+            colorDark: '#0f172a',
+            colorLight: '#ffffff',
+            correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.M : 1
+          });
+          return;
+        } catch {}
+      }
+
+      renderQrFallbackImg(box, text);
+    }
+
+    function renderQrFallbackImg(box, text) {
+      const img = document.createElement('img');
+      img.alt = 'Host QR Code';
+      img.className = 'w-48 h-48 object-contain';
+      img.src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(text)}`;
+      img.onerror = () => {
+        box.innerHTML = `<div class="text-slate-900 text-[11px] font-bold p-2">QR offline. Use Copy Host Link below.</div>`;
+      };
+      box.appendChild(img);
+    }
+
+    function openTopTenHostQrModal() {
+      const board = topTenBoards[topTenBoardIdx % topTenBoards.length];
+      document.getElementById('topTenHostQrBoardTitle').textContent = topTenLang === 'ar' ? board.qAr : board.qEn;
+      renderQrCodeToCanvas(document.getElementById('topTenHostQrCanvas'), buildTopTenHostUrl());
+      document.getElementById('topTenHostQrModal').classList.remove('hidden');
+    }
+
+    function closeTopTenHostQrModal() {
+      document.getElementById('topTenHostQrModal').classList.add('hidden');
+    }
+
+    function copyTopTenHostLink() {
+      const url = buildTopTenHostUrl();
+      navigator.clipboard?.writeText(url).then(() => showToast('Host link copied!')).catch(() => showToast(url));
+    }
+
+    function broadcastTopTenSync(action = null, idx = null) {
+      const payload = {
+        room: topTenRoomCode,
+        boardIdx: topTenBoardIdx,
+        lang: topTenLang,
+        revealed: topTenRevealed,
+        activeTeam: topTenActiveTeam,
+        scores: topTenScores,
+        pot: topTenPot,
+        strikes: topTenStrikes,
+        action, idx, ts: Date.now()
+      };
+      try { localStorage.setItem(TOP_TEN_SYNC_KEY, JSON.stringify(payload)); } catch {}
+      try { topTenChannel?.postMessage(payload); } catch {}
+      try {
+        fetch(`https://ntfy.sh/freut_mich_tt_${encodeURIComponent(topTenRoomCode)}`, {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        }).catch(() => {});
+      } catch {}
+    }
+
+    function applyRemoteTopTenState(s) {
+      if (!s || typeof s !== 'object') return;
+      topTenBoardIdx = s.boardIdx ?? topTenBoardIdx;
+      topTenRevealed = Array.isArray(s.revealed) ? s.revealed : topTenRevealed;
+      topTenActiveTeam = s.activeTeam || topTenActiveTeam;
+      topTenScores = s.scores || topTenScores;
+      topTenPot = s.pot ?? topTenPot;
+      topTenStrikes = s.strikes ?? topTenStrikes;
+      renderTopTenBoard();
+      syncTopTenHostController();
+    }
+
+    function openTopTenHostView() {
+      closeTopTenHostQrModal();
+      document.getElementById('topTenHostController').classList.remove('hidden');
+      syncTopTenHostController();
+    }
+
+    function joinTopTenHostByCode() {
+      const inp = document.getElementById('topTenHostCodeInput');
+      const code = (inp ? inp.value : '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+      if (!code) return showToast('Enter the 4-letter room code first');
+      topTenRoomCode = code;
+      document.getElementById('topTenRoomBadge').textContent = topTenRoomCode;
+      openTopTenHostView();
+      broadcastTopTenSync('host_join');
+      showToast(`Connected as Host (${topTenRoomCode})`);
+    }
+
+    function exitTopTenHostView() {
+      document.getElementById('topTenHostController').classList.add('hidden');
+      const btn = document.getElementById('oneTapHostBtn');
+      if (btn) btn.textContent = '1-Tap Host';
+    }
+
+    function toggleOneTapHost() {
+      const ctrl = document.getElementById('topTenHostController');
+      const isOpen = ctrl && !ctrl.classList.contains('hidden');
+      if (isOpen) {
+        exitTopTenHostView();
+      } else {
+        openTopTenHostView();
+        broadcastTopTenSync('host_join');
+        const btn = document.getElementById('oneTapHostBtn');
+        if (btn) btn.textContent = 'Hide Host';
+        showToast(`1-Tap Host active (${topTenRoomCode})`);
+      }
+    }
+
+    function syncTopTenHostController() {
+      const ctrl = document.getElementById('topTenHostController');
+      if (!ctrl || ctrl.classList.contains('hidden')) return;
+      const board = topTenBoards[topTenBoardIdx % topTenBoards.length];
+      document.getElementById('hostBoardQuestion').textContent = topTenLang === 'ar' ? board.qAr : board.qEn;
+      document.getElementById('hostTurnLabel').textContent = `Team ${topTenActiveTeam}`;
+      document.getElementById('hostPotLabel').textContent = topTenPot;
+      document.getElementById('hostStrikesLabel').textContent = `${topTenStrikes} / 3`;
+      document.getElementById('hostAnswerSlots').innerHTML = board.items.map((pair, idx) => {
+        const isOpen = topTenRevealed[idx];
+        const pts = (10 - idx) * 10;
+        return `
+          <button onclick="hostRevealAnswer(${idx})" class="w-full rounded-2xl border p-3 flex items-center justify-between gap-2 text-left btn-tap ${isOpen ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200' : 'bg-slate-800 border-slate-700 text-white'}">
+            <div>
+              <div class="text-sm font-extrabold font-arabic">${escapeHtml(pair[0])}</div>
+              <div class="text-[11px] text-slate-400">${escapeHtml(pair[1])}</div>
+            </div>
+            <span class="text-xs font-extrabold px-2.5 py-1 rounded-lg ${isOpen ? 'bg-emerald-500 text-slate-950' : 'bg-slate-900 text-amber-300'}">${isOpen ? 'REVEALED' : `+${pts}`}</span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function hostRevealAnswer(idx) { revealTopTenSlot(idx); broadcastTopTenSync('reveal', idx); syncTopTenHostController(); }
+    function hostTriggerStrike() { topTenStrike(); broadcastTopTenSync('strike'); syncTopTenHostController(); }
+    function hostTriggerBank() { topTenClaimPot(); broadcastTopTenSync('bank'); syncTopTenHostController(); }
+    function hostTriggerNextBoard() { nextTopTenPrompt(); broadcastTopTenSync('next'); }
+
+    if (topTenChannel) topTenChannel.onmessage = (ev) => applyRemoteTopTenState(ev.data);
+    window.addEventListener('storage', (e) => {
+      if (e.key === TOP_TEN_SYNC_KEY && e.newValue) {
+        try { applyRemoteTopTenState(JSON.parse(e.newValue)); } catch {}
+      }
+    });
+
+    const params = new URL(window.location.href).searchParams;
+    const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+    const isHostParam = params.get('host') === 'topten' || hashParams.get('host') === 'topten';
+    if (isHostParam) {
+      const roomFromUrl = params.get('room') || hashParams.get('room');
+      if (roomFromUrl) {
+        topTenRoomCode = roomFromUrl.toUpperCase().slice(0, 8);
+        const badge = document.getElementById('topTenRoomBadge');
+        if (badge) badge.textContent = topTenRoomCode;
+      }
+      const b = parseInt(params.get('b') || hashParams.get('b') || '0', 10);
+      if (!Number.isNaN(b)) topTenBoardIdx = b % topTenBoards.length;
+      const langFromUrl = params.get('l') || hashParams.get('l');
+      if (langFromUrl === 'en') topTenLang = 'en';
+      switchTab('topten');
+      openTopTenHostView();
+      broadcastTopTenSync('host_join');
+    }
+
+    renderTopTenBoard();
+    newImposterRound();
+    syncGlobalScores();
+  </script>
+
+</body></html>
